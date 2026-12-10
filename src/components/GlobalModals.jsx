@@ -870,6 +870,7 @@ export function GlobalAddStudentModal({
                     <option value="ONLINE_ASSESSMENT">2. Online Test</option>
                     <option value="TECH_INTERVIEW">3. Tech Interview</option>
                     <option value="OFFERED">4. Selected / Offer</option>
+                    <option value="REJECTED">5. Rejected</option>
                   </select>
                 </div>
               </div>

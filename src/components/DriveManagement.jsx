@@ -30,19 +30,21 @@ import {
   ChevronUp
 } from 'lucide-react';
 
-// 4 simple, natural hiring stages that anyone can understand immediately
+// 5 simple, natural hiring stages that anyone can understand immediately
 const HIRING_STAGES = [
   { id: 'APPLIED', step: 'Step 1', label: '1. Applied', desc: 'Signed up for drive' },
   { id: 'ONLINE_ASSESSMENT', step: 'Step 2', label: '2. Online Test', desc: 'Taking aptitude test' },
   { id: 'TECH_INTERVIEW', step: 'Step 3', label: '3. Interview', desc: 'Video & phone round' },
   { id: 'OFFERED', step: 'Step 4', label: '4. Selected', desc: 'Job offer rolled out' },
+  { id: 'REJECTED', step: 'Step 5', label: '5. Rejected', desc: 'Not moving forward' },
 ];
 
 function normalizeStage(stage) {
   if (stage === 'APPLIED' || stage === 'SHORTLISTED') return 'APPLIED';
   if (stage === 'ONLINE_ASSESSMENT') return 'ONLINE_ASSESSMENT';
   if (stage === 'TECH_INTERVIEW' || stage === 'HR_INTERVIEW') return 'TECH_INTERVIEW';
-  if (stage === 'OFFERED' || stage === 'JOINED') return 'OFFERED';
+  if (stage === 'OFFERED' || stage === 'JOINED' || stage === 'SELECTED') return 'OFFERED';
+  if (stage === 'REJECTED') return 'REJECTED';
   return 'APPLIED';
 }
 
@@ -772,8 +774,8 @@ export default function DriveManagement({
                                   padding: '3px 6px',
                                   borderRadius: '6px',
                                   border: '1px solid #cbd5e1',
-                                  background: currentStep === 'OFFERED' ? '#ecfdf5' : '#ffffff',
-                                  color: currentStep === 'OFFERED' ? '#065f46' : '#09090b',
+                                  background: currentStep === 'OFFERED' ? '#ecfdf5' : currentStep === 'REJECTED' ? '#fef2f2' : '#ffffff',
+                                  color: currentStep === 'OFFERED' ? '#065f46' : currentStep === 'REJECTED' ? '#b91c1c' : '#09090b',
                                   cursor: 'pointer'
                                 }}
                               >
@@ -781,6 +783,7 @@ export default function DriveManagement({
                                 <option value="ONLINE_ASSESSMENT">2. Online Test</option>
                                 <option value="TECH_INTERVIEW">3. Interview</option>
                                 <option value="OFFERED">4. Selected</option>
+                                <option value="REJECTED">5. Rejected</option>
                               </select>
                             </td>
 
@@ -929,14 +932,15 @@ export default function DriveManagement({
                                     fontWeight: 700,
                                     borderRadius: '6px',
                                     border: '1px solid #cbd5e1',
-                                    background: currentStep === 'OFFERED' ? '#FFDB58' : '#ffffff',
-                                    color: '#154360'
+                                    background: currentStep === 'OFFERED' ? '#FFDB58' : currentStep === 'REJECTED' ? '#fef2f2' : '#ffffff',
+                                    color: currentStep === 'REJECTED' ? '#b91c1c' : '#154360'
                                   }}
                                 >
                                   <option value="APPLIED">1. Applied</option>
                                   <option value="ONLINE_ASSESSMENT">2. Test</option>
                                   <option value="TECH_INTERVIEW">3. Interview</option>
                                   <option value="OFFERED">4. Selected</option>
+                                  <option value="REJECTED">5. Rejected</option>
                                 </select>
                               </div>
 
@@ -1132,6 +1136,7 @@ export default function DriveManagement({
                                 <option value="ONLINE_ASSESSMENT">2. Test</option>
                                 <option value="TECH_INTERVIEW">3. Interview</option>
                                 <option value="OFFERED">4. Selected</option>
+                                <option value="REJECTED">5. Rejected</option>
                               </select>
                             </div>
                           </div>
@@ -1985,6 +1990,7 @@ export default function DriveManagement({
                     <option value="ONLINE_ASSESSMENT">2. Online Test</option>
                     <option value="TECH_INTERVIEW">3. Interview</option>
                     <option value="OFFERED">4. Selected</option>
+                    <option value="REJECTED">5. Rejected</option>
                   </select>
                 </div>
               </div>

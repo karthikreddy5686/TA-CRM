@@ -189,6 +189,16 @@ function TimeSelectInput({ value, onChange, placeholder = "09:00", isCompact = f
   );
 }
 
+const STAGE_STYLE_MAP = {
+  OFFERED: { background: '#FFDB58', color: '#154360', border: '1px solid #fae27a' },
+  TECH_INTERVIEW: { background: '#ebf5fb', color: '#154360', border: '1px solid #aed6f1' },
+  REJECTED: { background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca' },
+};
+
+function getStageSelectColors(stage) {
+  return STAGE_STYLE_MAP[stage] || { background: '#f8fafc', color: '#09090b', border: '1px solid #cbd5e1' };
+}
+
 export default function PublishedDriveBoard({
   drives,
   students,
@@ -1464,22 +1474,23 @@ export default function PublishedDriveBoard({
                             fontWeight: 700,
                             borderRadius: '6px',
                             width: 'auto',
-                            background: student.stage === 'OFFERED' ? '#FFDB58' : student.stage === 'TECH_INTERVIEW' ? '#ebf5fb' : '#f8fafc',
-                            color: student.stage === 'OFFERED' ? '#154360' : student.stage === 'TECH_INTERVIEW' ? '#154360' : '#09090b',
-                            border: student.stage === 'OFFERED' ? '1px solid #fae27a' : student.stage === 'TECH_INTERVIEW' ? '1px solid #aed6f1' : '1px solid #cbd5e1'
+                            ...getStageSelectColors(student.stage)
                           }}
                         >
                           <option value="APPLIED">1. Applied</option>
                           <option value="ONLINE_ASSESSMENT">2. Online Test</option>
                           <option value="TECH_INTERVIEW">3. Interview</option>
                           <option value="OFFERED">4. Selected / Offered</option>
+                          <option value="REJECTED">5. Rejected</option>
                         </select>
                       ) : (
                         <span className={`badge ${student.stage === 'OFFERED' || student.stage === 'JOINED'
                           ? 'badge-mustard'
                           : student.stage === 'TECH_INTERVIEW' || student.stage === 'HR_INTERVIEW'
                             ? 'badge-navy-subtle'
-                            : 'badge-grey'
+                            : student.stage === 'REJECTED'
+                              ? 'badge-red'
+                              : 'badge-grey'
                           }`} style={{ fontSize: 'var(--font-10)' }}>
                           {student.stage ? student.stage.replace(/_/g, ' ') : 'ONLINE ASSESSMENT'}
                         </span>
@@ -1694,15 +1705,14 @@ export default function PublishedDriveBoard({
                               borderRadius: '4px',
                               minWidth: 0,
                               maxWidth: '120px',
-                              background: student.stage === 'OFFERED' ? '#FFDB58' : student.stage === 'TECH_INTERVIEW' ? '#ebf5fb' : '#f8fafc',
-                              color: student.stage === 'OFFERED' ? '#154360' : student.stage === 'TECH_INTERVIEW' ? '#154360' : '#09090b',
-                              border: student.stage === 'OFFERED' ? '1px solid #fae27a' : student.stage === 'TECH_INTERVIEW' ? '1px solid #aed6f1' : '1px solid #cbd5e1'
+                              ...getStageSelectColors(student.stage)
                             }}
                           >
                             <option value="APPLIED">1. Applied</option>
                             <option value="ONLINE_ASSESSMENT">2. Test</option>
                             <option value="TECH_INTERVIEW">3. Interview</option>
                             <option value="OFFERED">4. Selected</option>
+                            <option value="REJECTED">5. Rejected</option>
                           </select>
                         </div>
 
@@ -2201,6 +2211,7 @@ export default function PublishedDriveBoard({
                     <option value="TECH_INTERVIEW">Technical Interview</option>
                     <option value="HR_INTERVIEW">HR Interview</option>
                     <option value="SELECTED">Selected</option>
+                    <option value="REJECTED">Rejected</option>
                   </select>
                 </div>
               </div>
