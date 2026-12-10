@@ -51,8 +51,10 @@ function normalizeStage(stage) {
 function getRoundBadgeMeta(student) {
   if (student?.round2Status === 'SELECTED') return { label: 'R2 Selected', bg: '#ecfdf5', color: '#047857' };
   if (student?.round2Status === 'REJECTED') return { label: 'R2 Rejected', bg: '#fef2f2', color: '#b91c1c' };
+  if (student?.round2Status === 'NOT_ATTENDED') return { label: 'R2 Not Attended', bg: '#f1f5f9', color: '#475569' };
   if (student?.round1Status === 'SHORTLISTED') return { label: 'R1 Shortlisted (In R2)', bg: '#eff6ff', color: '#154360' };
   if (student?.round1Status === 'REJECTED') return { label: 'R1 Rejected', bg: '#fef2f2', color: '#b91c1c' };
+  if (student?.round1Status === 'NOT_ATTENDED') return { label: 'R1 Not Attended', bg: '#f1f5f9', color: '#475569' };
   return null;
 }
 

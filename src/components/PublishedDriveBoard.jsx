@@ -196,6 +196,7 @@ const STAGE_STYLE_MAP = {
   OFFERED: { background: '#FFDB58', color: '#154360', border: '1px solid #fae27a' },
   TECH_INTERVIEW: { background: '#ebf5fb', color: '#154360', border: '1px solid #aed6f1' },
   REJECTED: { background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca' },
+  NOT_ATTENDED: { background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1' },
 };
 
 function getStageSelectColors(stage) {
@@ -204,23 +205,25 @@ function getStageSelectColors(stage) {
 
 /** Derive Round 1 status with fallback for legacy records without explicit round1Status. */
 function getRound1Status(student) {
-  if (student?.round1Status === 'SHORTLISTED' || student?.round1Status === 'REJECTED' || student?.round1Status === 'PENDING') {
+  if (['SHORTLISTED', 'REJECTED', 'NOT_ATTENDED', 'PENDING'].includes(student?.round1Status)) {
     return student.round1Status;
   }
   const st = student?.stage;
   if (st === 'HR_INTERVIEW' || st === 'OFFERED' || st === 'SELECTED' || st === 'JOINED') return 'SHORTLISTED';
   if (st === 'REJECTED' && !student?.round2Status) return 'REJECTED';
+  if (st === 'NOT_ATTENDED' && !student?.round2Status) return 'NOT_ATTENDED';
   return 'PENDING';
 }
 
 /** Derive Round 2 status with fallback for legacy records without explicit round2Status. */
 function getRound2Status(student) {
-  if (student?.round2Status === 'SELECTED' || student?.round2Status === 'REJECTED' || student?.round2Status === 'PENDING') {
+  if (['SELECTED', 'REJECTED', 'NOT_ATTENDED', 'PENDING'].includes(student?.round2Status)) {
     return student.round2Status;
   }
   const st = student?.stage;
   if (st === 'OFFERED' || st === 'SELECTED' || st === 'JOINED') return 'SELECTED';
   if (st === 'REJECTED' && getRound1Status(student) === 'SHORTLISTED') return 'REJECTED';
+  if (st === 'NOT_ATTENDED' && getRound1Status(student) === 'SHORTLISTED') return 'NOT_ATTENDED';
   return 'PENDING';
 }
 
@@ -229,11 +232,14 @@ function buildRoundDecisionPatch(student, round, decision) {
   if (round === 1) {
     if (decision === 'SHORTLISTED') {
       const existingR2 = student.round2Status && student.round2Status !== 'PENDING' ? student.round2Status : 'PENDING';
-      const syncedStage = existingR2 === 'SELECTED' ? 'OFFERED' : existingR2 === 'REJECTED' ? 'REJECTED' : 'HR_INTERVIEW';
+      const syncedStage = existingR2 === 'SELECTED' ? 'OFFERED' : existingR2 === 'REJECTED' ? 'REJECTED' : existingR2 === 'NOT_ATTENDED' ? 'NOT_ATTENDED' : 'HR_INTERVIEW';
       return { ...student, round1Status: 'SHORTLISTED', round2Status: existingR2, stage: syncedStage };
     }
     if (decision === 'REJECTED') {
       return { ...student, round1Status: 'REJECTED', round2Status: 'PENDING', stage: 'REJECTED' };
+    }
+    if (decision === 'NOT_ATTENDED') {
+      return { ...student, round1Status: 'NOT_ATTENDED', round2Status: 'PENDING', stage: 'NOT_ATTENDED' };
     }
     return { ...student, round1Status: 'PENDING', round2Status: 'PENDING', stage: 'TECH_INTERVIEW' };
   }
@@ -243,6 +249,9 @@ function buildRoundDecisionPatch(student, round, decision) {
   }
   if (decision === 'REJECTED') {
     return { ...student, round1Status: 'SHORTLISTED', round2Status: 'REJECTED', stage: 'REJECTED' };
+  }
+  if (decision === 'NOT_ATTENDED') {
+    return { ...student, round1Status: 'SHORTLISTED', round2Status: 'NOT_ATTENDED', stage: 'NOT_ATTENDED' };
   }
   return { ...student, round1Status: 'SHORTLISTED', round2Status: 'PENDING', stage: 'HR_INTERVIEW' };
 }
@@ -300,7 +309,7 @@ function RoundResultListCard({
   headerBorder,
   emptyText,
   currentDecision,
-  round2Label,
+  decisionOptions,
   onChangeDecision,
   onExport,
   headerCta,
@@ -450,14 +459,14 @@ function RoundResultListCard({
                         fontWeight: 700,
                         borderRadius: '6px',
                         width: 'auto',
-                        background: currentDecision === 'SHORTLISTED' ? '#FFDB58' : '#fef2f2',
-                        color: currentDecision === 'SHORTLISTED' ? '#154360' : '#b91c1c',
-                        border: currentDecision === 'SHORTLISTED' ? '1px solid #fae27a' : '1px solid #fecaca'
+                        background: (currentDecision === 'SHORTLISTED' || currentDecision === 'SELECTED') ? '#FFDB58' : currentDecision === 'REJECTED' ? '#fef2f2' : '#f1f5f9',
+                        color: currentDecision === 'REJECTED' ? '#b91c1c' : currentDecision === 'NOT_ATTENDED' ? '#475569' : '#154360',
+                        border: (currentDecision === 'SHORTLISTED' || currentDecision === 'SELECTED') ? '1px solid #fae27a' : currentDecision === 'REJECTED' ? '1px solid #fecaca' : '1px solid #cbd5e1'
                       }}
                     >
-                      <option value="PENDING">Pending</option>
-                      <option value="SHORTLISTED">Shortlisted ({round2Label})</option>
-                      <option value="REJECTED">Rejected</option>
+                      {decisionOptions.map(opt => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      ))}
                     </select>
                   </td>
                 </tr>
@@ -537,6 +546,7 @@ export default function PublishedDriveBoard({
   const isOnCampusDrive = Boolean(activeDrive && activeDrive.mode !== 'Online');
   const [campusViewMode, setCampusViewMode] = useState('R1'); // 'R1' | 'R2' | 'ALL'
   const [showR1Results, setShowR1Results] = useState(false);
+  const [showR2Results, setShowR2Results] = useState(false);
   const [selectedBulkIds, setSelectedBulkIds] = useState([]);
   const [scheduleRoundFilter, setScheduleRoundFilter] = useState('ALL'); // 'ALL' | 'R1_PENDING' | 'R2_SHORTLISTED'
   const [localRoundConfigs, setLocalRoundConfigs] = useState(loadStoredRoundConfigs);
@@ -1160,13 +1170,36 @@ export default function PublishedDriveBoard({
   // On-Campus 2-Round derived sets (respecting search & branch filters)
   const r1ShortlistedAll = driveStudents.filter(s => getRound1Status(s) === 'SHORTLISTED');
   const r1RejectedAll = driveStudents.filter(s => getRound1Status(s) === 'REJECTED');
+  const r1NotAttendedAll = driveStudents.filter(s => getRound1Status(s) === 'NOT_ATTENDED');
+  const r1RemainingCount = driveStudents.filter(s => getRound1Status(s) === 'PENDING').length;
+  const allR1Decided = driveStudents.length > 0 && r1RemainingCount === 0;
+
   const round1Shortlisted = filteredStudents.filter(s => getRound1Status(s) === 'SHORTLISTED');
   const round1Rejected = filteredStudents.filter(s => getRound1Status(s) === 'REJECTED');
-  const round1Pending = filteredStudents.filter(s => getRound1Status(s) === 'PENDING');
+  const round1NotAttended = filteredStudents.filter(s => getRound1Status(s) === 'NOT_ATTENDED');
   const round2Candidates = round1Shortlisted;
-  const round2SelectedCount = round2Candidates.filter(s => getRound2Status(s) === 'SELECTED').length;
-  const round2RejectedCount = round2Candidates.filter(s => getRound2Status(s) === 'REJECTED').length;
+  const round2Selected = round2Candidates.filter(s => getRound2Status(s) === 'SELECTED');
+  const round2Rejected = round2Candidates.filter(s => getRound2Status(s) === 'REJECTED');
+  const round2NotAttended = round2Candidates.filter(s => getRound2Status(s) === 'NOT_ATTENDED');
+  const round2SelectedCount = round2Selected.length;
+  const round2RejectedCount = round2Rejected.length;
   const round2PendingCount = round2Candidates.filter(s => getRound2Status(s) === 'PENDING').length;
+
+  const r2RemainingCount = r1ShortlistedAll.filter(s => getRound2Status(s) === 'PENDING').length;
+  const allR2Decided = r1ShortlistedAll.length > 0 && r2RemainingCount === 0;
+
+  const r1DecisionOptions = [
+    { value: 'PENDING', label: 'Pending' },
+    { value: 'SHORTLISTED', label: `Shortlisted (${roundNames.round2})` },
+    { value: 'REJECTED', label: 'Rejected' },
+    { value: 'NOT_ATTENDED', label: 'Not Attended' },
+  ];
+  const r2DecisionOptions = [
+    { value: 'PENDING', label: 'Pending' },
+    { value: 'SELECTED', label: 'Selected / Offered' },
+    { value: 'REJECTED', label: 'Rejected' },
+    { value: 'NOT_ATTENDED', label: 'Not Attended' },
+  ];
 
   const displayedStudents = isOnCampusDrive && campusViewMode === 'R2'
     ? round2Candidates
@@ -1226,14 +1259,15 @@ export default function PublishedDriveBoard({
             fontWeight: 700,
             borderRadius: '6px',
             width: 'auto',
-            background: r1 === 'SHORTLISTED' ? '#FFDB58' : r1 === 'REJECTED' ? '#fef2f2' : '#f8fafc',
-            color: r1 === 'REJECTED' ? '#b91c1c' : '#154360',
+            background: r1 === 'SHORTLISTED' ? '#FFDB58' : r1 === 'REJECTED' ? '#fef2f2' : r1 === 'NOT_ATTENDED' ? '#f1f5f9' : '#f8fafc',
+            color: r1 === 'REJECTED' ? '#b91c1c' : r1 === 'NOT_ATTENDED' ? '#475569' : '#154360',
             border: r1 === 'SHORTLISTED' ? '1px solid #fae27a' : r1 === 'REJECTED' ? '1px solid #fecaca' : '1px solid #cbd5e1'
           }}
         >
           <option value="PENDING">Select Decision</option>
           <option value="SHORTLISTED">Shortlisted ({roundNames.round2})</option>
           <option value="REJECTED">Rejected</option>
+          <option value="NOT_ATTENDED">Not Attended</option>
         </select>
       );
     }
@@ -1251,14 +1285,15 @@ export default function PublishedDriveBoard({
             fontWeight: 700,
             borderRadius: '6px',
             width: 'auto',
-            background: r2 === 'SELECTED' ? '#FFDB58' : r2 === 'REJECTED' ? '#fef2f2' : '#ebf5fb',
-            color: r2 === 'REJECTED' ? '#b91c1c' : '#154360',
-            border: r2 === 'SELECTED' ? '1px solid #fae27a' : r2 === 'REJECTED' ? '1px solid #fecaca' : '1px solid #aed6f1'
+            background: r2 === 'SELECTED' ? '#FFDB58' : r2 === 'REJECTED' ? '#fef2f2' : r2 === 'NOT_ATTENDED' ? '#f1f5f9' : '#ebf5fb',
+            color: r2 === 'REJECTED' ? '#b91c1c' : r2 === 'NOT_ATTENDED' ? '#475569' : '#154360',
+            border: r2 === 'SELECTED' ? '1px solid #fae27a' : r2 === 'REJECTED' ? '1px solid #fecaca' : r2 === 'NOT_ATTENDED' ? '1px solid #cbd5e1' : '1px solid #aed6f1'
           }}
         >
           <option value="PENDING">{roundNames.round2} Pending</option>
           <option value="SELECTED">Selected / Offered</option>
           <option value="REJECTED">Rejected</option>
+          <option value="NOT_ATTENDED">Not Attended</option>
         </select>
       );
     }
@@ -1565,6 +1600,7 @@ export default function PublishedDriveBoard({
                   setSelectedDriveId(nextId);
                   setSelectedBulkIds([]);
                   setShowR1Results(false);
+                  setShowR2Results(false);
                   setIsSectionEditMode(false);
                   setDraftStudentEdits({});
                   const nextDrive = drives.find(d => d.id === nextId);
@@ -1852,6 +1888,7 @@ export default function PublishedDriveBoard({
                     onClick={() => {
                       setCampusViewMode(tab.id);
                       setShowR1Results(false);
+                      setShowR2Results(false);
                       setSelectedBulkIds([]);
                     }}
                     style={{
@@ -1879,6 +1916,11 @@ export default function PublishedDriveBoard({
               <span style={{ background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', padding: '2px 8px', borderRadius: '999px' }}>
                 R1 Rejected: {r1RejectedAll.length}
               </span>
+              {r1NotAttendedAll.length > 0 && (
+                <span style={{ background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', padding: '2px 8px', borderRadius: '999px' }}>
+                  R1 Not Attended: {r1NotAttendedAll.length}
+                </span>
+              )}
               {campusViewMode === 'R2' && (
                 <>
                   <span style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', padding: '2px 8px', borderRadius: '999px' }}>
@@ -1935,21 +1977,13 @@ export default function PublishedDriveBoard({
                     ? `${roundNames.round1} — Results (${round1Shortlisted.length} Shortlisted • ${round1Rejected.length} Rejected)`
                     : `${roundNames.round1} (${displayedStudents.length})`)
                 : isOnCampusDrive && campusViewMode === 'R2'
-                  ? `${roundNames.round2} — Shortlisted (${displayedStudents.length})`
+                  ? (showR2Results
+                      ? `${roundNames.round2} — Results (${round2Selected.length} Selected • ${round2Rejected.length} Rejected)`
+                      : `${roundNames.round2} — Shortlisted (${displayedStudents.length})`)
                   : isOnCampusDrive
                     ? `${roundNames.allStages} (${displayedStudents.length})`
                     : `Students (${displayedStudents.length})`}
             </h2>
-            {isOnCampusDrive && campusViewMode === 'R1' && !showR1Results && (
-              <button
-                type="button"
-                onClick={() => setShowR1Results(true)}
-                className="btn-navy btn-black-sm"
-                style={{ fontSize: '0.72rem', padding: '4px 10px', fontWeight: 800, gap: '4px' }}
-              >
-                Results ({r1ShortlistedAll.length} Shortlisted • {r1RejectedAll.length} Rejected) <ArrowRight size={12} />
-              </button>
-            )}
             {isOnCampusDrive && campusViewMode === 'R1' && showR1Results && (
               <>
                 <button
@@ -1964,6 +1998,7 @@ export default function PublishedDriveBoard({
                   type="button"
                   onClick={() => {
                     setShowR1Results(false);
+                    setShowR2Results(false);
                     setCampusViewMode('R2');
                   }}
                   disabled={round1Shortlisted.length === 0}
@@ -1973,6 +2008,16 @@ export default function PublishedDriveBoard({
                   Conduct {roundNames.round2} ({round1Shortlisted.length}) <ArrowRight size={12} />
                 </button>
               </>
+            )}
+            {isOnCampusDrive && campusViewMode === 'R2' && showR2Results && (
+              <button
+                type="button"
+                onClick={() => setShowR2Results(false)}
+                className="btn-secondary btn-black-sm"
+                style={{ fontSize: '0.72rem', padding: '4px 10px', fontWeight: 700 }}
+              >
+                ← Back to {roundNames.round2}
+              </button>
             )}
             {isOnCampusDrive && campusViewMode === 'R2' && (
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
@@ -2122,78 +2167,132 @@ export default function PublishedDriveBoard({
           </div>
         )}
 
-        {/* Same-Section Simultaneous Results View Inside Round 1 (Shortlisted Separate & Rejected Separate) */}
-        {isOnCampusDrive && campusViewMode === 'R1' && showR1Results ? (
+        {/* Same-Section Simultaneous Results View Inside Round 1 or Round 2 */}
+        {isOnCampusDrive && ((campusViewMode === 'R1' && showR1Results) || (campusViewMode === 'R2' && showR2Results)) ? (
           <div style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '12px', background: '#f8fafc' }}>
-            {round1Pending.length > 0 && (
-              <div style={{
-                background: '#fffbeb',
-                border: '1px solid #fde68a',
-                borderRadius: '8px',
-                padding: '8px 12px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: '8px',
-                fontSize: 'var(--font-xs)',
-                color: '#92400e',
-                fontWeight: 600
-              }}>
-                <span>⏳ {round1Pending.length} candidate(s) are still pending {roundNames.round1} evaluation.</span>
-                <button
-                  type="button"
-                  onClick={() => setShowR1Results(false)}
-                  className="btn-secondary btn-black-sm"
-                  style={{ fontSize: '0.72rem', padding: '3px 8px' }}
-                >
-                  Evaluate in {roundNames.round1}
-                </button>
-              </div>
+            {campusViewMode === 'R1' ? (
+              <>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '12px', alignItems: 'start' }}>
+                  <RoundResultListCard
+                    title={`${roundNames.round1} — Shortlisted`}
+                    subtitle={`Selected for ${roundNames.round2}`}
+                    studentsList={round1Shortlisted}
+                    accentColor="#154360"
+                    headerBg="#f0f9ff"
+                    headerBorder="#bae6fd"
+                    emptyText={`No candidates shortlisted in ${roundNames.round1}.`}
+                    currentDecision="SHORTLISTED"
+                    decisionOptions={r1DecisionOptions}
+                    onChangeDecision={(student, nextDecision) => handleRoundDecision(student, 1, nextDecision)}
+                    onExport={() => exportRoundStudentsCsv(round1Shortlisted, `${activeDrive?.title || 'drive'}_round1_shortlisted`)}
+                    headerCta={{
+                      label: `Conduct ${roundNames.round2}`,
+                      onClick: () => {
+                        setShowR1Results(false);
+                        setShowR2Results(false);
+                        setCampusViewMode('R2');
+                      }
+                    }}
+                    isEditMode={isSectionEditMode}
+                    getDraftVal={getDraftStudentValue}
+                    onDraftChange={handleDraftStudentChange}
+                  />
+
+                  <RoundResultListCard
+                    title={`${roundNames.round1} — Rejected`}
+                    subtitle={`Not moving forward from ${roundNames.round1}`}
+                    studentsList={round1Rejected}
+                    accentColor="#b91c1c"
+                    headerBg="#fef2f2"
+                    headerBorder="#fecaca"
+                    emptyText={`No candidates rejected in ${roundNames.round1}.`}
+                    currentDecision="REJECTED"
+                    decisionOptions={r1DecisionOptions}
+                    onChangeDecision={(student, nextDecision) => handleRoundDecision(student, 1, nextDecision)}
+                    onExport={() => exportRoundStudentsCsv(round1Rejected, `${activeDrive?.title || 'drive'}_round1_rejected`)}
+                    isEditMode={isSectionEditMode}
+                    getDraftVal={getDraftStudentValue}
+                    onDraftChange={handleDraftStudentChange}
+                  />
+                </div>
+
+                {round1NotAttended.length > 0 && (
+                  <RoundResultListCard
+                    title={`${roundNames.round1} — Not Attended`}
+                    subtitle="Candidates marked Not Attended in this round"
+                    studentsList={round1NotAttended}
+                    accentColor="#475569"
+                    headerBg="#f1f5f9"
+                    headerBorder="#cbd5e1"
+                    emptyText="No candidates marked Not Attended."
+                    currentDecision="NOT_ATTENDED"
+                    decisionOptions={r1DecisionOptions}
+                    onChangeDecision={(student, nextDecision) => handleRoundDecision(student, 1, nextDecision)}
+                    onExport={() => exportRoundStudentsCsv(round1NotAttended, `${activeDrive?.title || 'drive'}_round1_not_attended`)}
+                    isEditMode={isSectionEditMode}
+                    getDraftVal={getDraftStudentValue}
+                    onDraftChange={handleDraftStudentChange}
+                  />
+                )}
+              </>
+            ) : (
+              <>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '12px', alignItems: 'start' }}>
+                  <RoundResultListCard
+                    title={`${roundNames.round2} — Shortlisted / Selected`}
+                    subtitle="Candidates selected / offered in Round 2"
+                    studentsList={round2Selected}
+                    accentColor="#154360"
+                    headerBg="#f0f9ff"
+                    headerBorder="#bae6fd"
+                    emptyText={`No candidates selected in ${roundNames.round2}.`}
+                    currentDecision="SELECTED"
+                    decisionOptions={r2DecisionOptions}
+                    onChangeDecision={(student, nextDecision) => handleRoundDecision(student, 2, nextDecision)}
+                    onExport={() => exportRoundStudentsCsv(round2Selected, `${activeDrive?.title || 'drive'}_round2_selected`)}
+                    isEditMode={isSectionEditMode}
+                    getDraftVal={getDraftStudentValue}
+                    onDraftChange={handleDraftStudentChange}
+                  />
+
+                  <RoundResultListCard
+                    title={`${roundNames.round2} — Rejected`}
+                    subtitle={`Candidates rejected in ${roundNames.round2}`}
+                    studentsList={round2Rejected}
+                    accentColor="#b91c1c"
+                    headerBg="#fef2f2"
+                    headerBorder="#fecaca"
+                    emptyText={`No candidates rejected in ${roundNames.round2}.`}
+                    currentDecision="REJECTED"
+                    decisionOptions={r2DecisionOptions}
+                    onChangeDecision={(student, nextDecision) => handleRoundDecision(student, 2, nextDecision)}
+                    onExport={() => exportRoundStudentsCsv(round2Rejected, `${activeDrive?.title || 'drive'}_round2_rejected`)}
+                    isEditMode={isSectionEditMode}
+                    getDraftVal={getDraftStudentValue}
+                    onDraftChange={handleDraftStudentChange}
+                  />
+                </div>
+
+                {round2NotAttended.length > 0 && (
+                  <RoundResultListCard
+                    title={`${roundNames.round2} — Not Attended`}
+                    subtitle="Candidates marked Not Attended in Round 2"
+                    studentsList={round2NotAttended}
+                    accentColor="#475569"
+                    headerBg="#f1f5f9"
+                    headerBorder="#cbd5e1"
+                    emptyText="No candidates marked Not Attended."
+                    currentDecision="NOT_ATTENDED"
+                    decisionOptions={r2DecisionOptions}
+                    onChangeDecision={(student, nextDecision) => handleRoundDecision(student, 2, nextDecision)}
+                    onExport={() => exportRoundStudentsCsv(round2NotAttended, `${activeDrive?.title || 'drive'}_round2_not_attended`)}
+                    isEditMode={isSectionEditMode}
+                    getDraftVal={getDraftStudentValue}
+                    onDraftChange={handleDraftStudentChange}
+                  />
+                )}
+              </>
             )}
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '12px', alignItems: 'start' }}>
-              <RoundResultListCard
-                title={`${roundNames.round1} — Shortlisted`}
-                subtitle={`Selected for ${roundNames.round2}`}
-                studentsList={round1Shortlisted}
-                accentColor="#154360"
-                headerBg="#f0f9ff"
-                headerBorder="#bae6fd"
-                emptyText={`No candidates shortlisted in ${roundNames.round1} yet.`}
-                currentDecision="SHORTLISTED"
-                round2Label={roundNames.round2}
-                onChangeDecision={(student, nextDecision) => handleRoundDecision(student, 1, nextDecision)}
-                onExport={() => exportRoundStudentsCsv(round1Shortlisted, `${activeDrive?.title || 'drive'}_round1_shortlisted`)}
-                headerCta={{
-                  label: `Conduct ${roundNames.round2}`,
-                  onClick: () => {
-                    setShowR1Results(false);
-                    setCampusViewMode('R2');
-                  }
-                }}
-                isEditMode={isSectionEditMode}
-                getDraftVal={getDraftStudentValue}
-                onDraftChange={handleDraftStudentChange}
-              />
-
-              <RoundResultListCard
-                title={`${roundNames.round1} — Rejected`}
-                subtitle={`Not moving forward from ${roundNames.round1}`}
-                studentsList={round1Rejected}
-                accentColor="#b91c1c"
-                headerBg="#fef2f2"
-                headerBorder="#fecaca"
-                emptyText={`No candidates rejected in ${roundNames.round1}.`}
-                currentDecision="REJECTED"
-                round2Label={roundNames.round2}
-                onChangeDecision={(student, nextDecision) => handleRoundDecision(student, 1, nextDecision)}
-                onExport={() => exportRoundStudentsCsv(round1Rejected, `${activeDrive?.title || 'drive'}_round1_rejected`)}
-                isEditMode={isSectionEditMode}
-                getDraftVal={getDraftStudentValue}
-                onDraftChange={handleDraftStudentChange}
-              />
-            </div>
           </div>
         ) : (
         <>
@@ -2232,6 +2331,14 @@ export default function PublishedDriveBoard({
                   >
                     Reject Selected (Round 1)
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => handleBulkRoundDecision(displayedStudents, 1, 'NOT_ATTENDED')}
+                    className="btn-secondary btn-black-sm"
+                    style={{ fontSize: '0.72rem', padding: '4px 10px', fontWeight: 700, color: '#475569', borderColor: '#cbd5e1', background: '#f1f5f9' }}
+                  >
+                    Mark Not Attended
+                  </button>
                 </>
               ) : (
                 <>
@@ -2250,6 +2357,14 @@ export default function PublishedDriveBoard({
                     style={{ fontSize: '0.72rem', padding: '4px 10px', fontWeight: 700, color: '#b91c1c', borderColor: '#fecaca', background: '#fef2f2' }}
                   >
                     Reject Selected (Round 2)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleBulkRoundDecision(displayedStudents, 2, 'NOT_ATTENDED')}
+                    className="btn-secondary btn-black-sm"
+                    style={{ fontSize: '0.72rem', padding: '4px 10px', fontWeight: 700, color: '#475569', borderColor: '#cbd5e1', background: '#f1f5f9' }}
+                  >
+                    Mark Not Attended
                   </button>
                 </>
               )}
@@ -2484,6 +2599,7 @@ export default function PublishedDriveBoard({
                           <option value="HR_INTERVIEW">3b. Round 2 Shortlisted</option>
                           <option value="OFFERED">4. Selected / Offered</option>
                           <option value="REJECTED">5. Rejected</option>
+                          <option value="NOT_ATTENDED">6. Not Attended</option>
                         </select>
                       ) : (
                         <span className={`badge ${student.stage === 'OFFERED' || student.stage === 'JOINED'
@@ -2784,6 +2900,7 @@ export default function PublishedDriveBoard({
                                 <option value="HR_INTERVIEW">3b. R2 Shortlisted</option>
                                 <option value="OFFERED">4. Selected</option>
                                 <option value="REJECTED">5. Rejected</option>
+                                <option value="NOT_ATTENDED">6. Not Attended</option>
                               </select>
                             </>
                           )}
@@ -2867,6 +2984,53 @@ export default function PublishedDriveBoard({
             })
           )}
         </div>
+        {isOnCampusDrive && (campusViewMode === 'R1' || campusViewMode === 'R2') && (
+          <div style={{
+            padding: '12px 14px',
+            borderTop: '1px solid #e2e8f0',
+            background: '#f8fafc',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '10px'
+          }}>
+            {(() => {
+              const isR1 = campusViewMode === 'R1';
+              const ready = isR1 ? allR1Decided : allR2Decided;
+              const remaining = isR1 ? r1RemainingCount : r2RemainingCount;
+              const total = isR1 ? driveStudents.length : r1ShortlistedAll.length;
+              const roundLabel = isR1 ? roundNames.round1 : roundNames.round2;
+              return (
+                <>
+                  <div style={{ fontSize: 'var(--font-xs)', fontWeight: 600, color: ready ? '#047857' : '#52525b' }}>
+                    {total === 0
+                      ? `No candidates available in ${roundLabel}.`
+                      : ready
+                        ? `All ${total} student(s) in ${roundLabel} evaluated. Ready to generate results.`
+                        : `Select Shortlisted, Rejected, or Not Attended for all ${total} student(s) in ${roundLabel} (${remaining} remaining) to enable Generate Results.`}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!ready}
+                    onClick={() => (isR1 ? setShowR1Results(true) : setShowR2Results(true))}
+                    className={ready ? 'btn-navy btn-black-sm' : 'btn-secondary btn-black-sm'}
+                    style={{
+                      fontSize: '0.78rem',
+                      padding: '6px 14px',
+                      fontWeight: 800,
+                      gap: '6px',
+                      opacity: ready ? 1 : 0.55,
+                      cursor: ready ? 'pointer' : 'not-allowed'
+                    }}
+                  >
+                    Generate Results <ArrowRight size={13} />
+                  </button>
+                </>
+              );
+            })()}
+          </div>
+        )}
         </>
         )}
       </div>
