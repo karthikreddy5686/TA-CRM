@@ -2132,9 +2132,9 @@ export default function App() {
       return next;
     });
   };
-  const handleUpdateCandidateStage = (studentId, nextStage) => {
+  const handleUpdateCandidateStage = (studentId, nextStage, extraFields = {}) => {
     setStudents(prev => {
-      const next = prev.map(s => s.id === studentId ? { ...s, stage: nextStage } : s);
+      const next = prev.map(s => s.id === studentId ? { ...s, ...extraFields, stage: nextStage } : s);
       try { localStorage.setItem('tacrm_students', JSON.stringify(next)); } catch (e) {}
       fetch('/api/storage', {
         method: 'POST',
@@ -2805,6 +2805,7 @@ export default function App() {
               onCreateDrive={handleCreateDrive}
               onAddStudentsBatch={handleAddStudentsBatch}
               onUpdateCandidateStage={handleUpdateCandidateStage}
+              onBatchUpdateStudents={handleBatchUpdateStudents}
               onDeleteStudent={currentUser?.role === 'ADMIN' ? handleDeleteStudent : null}
               onDeleteDrive={currentUser?.role === 'ADMIN' ? handleDeleteDrive : null}
               onClearAllDrives={currentUser?.role === 'ADMIN' ? handleClearAllDrives : null}
@@ -2833,6 +2834,7 @@ export default function App() {
               onClearAllStudents={currentUser?.role === 'ADMIN' ? handleClearAllStudents : null}
               onAddStudentsBatch={handleAddStudentsBatch}
               onUpdateCandidateStage={handleUpdateCandidateStage}
+              onBatchUpdateStudents={handleBatchUpdateStudents}
               onLoadDemoData={handleLoadDemoData}
               hrPhoneNumber={hrPhoneNumber}
               onOpenPhoneConnectModal={() => setIsPhoneConnectModalOpen(true)}

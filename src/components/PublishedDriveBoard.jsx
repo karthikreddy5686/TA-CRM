@@ -33,7 +33,8 @@ import {
   AlertTriangle,
   ShieldCheck,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  ArrowRight
 } from 'lucide-react';
 
 // Custom Time Input without browser dashed lines (--:-- --), with clean text typing and AM / PM options
@@ -199,6 +200,222 @@ function getStageSelectColors(stage) {
   return STAGE_STYLE_MAP[stage] || { background: '#f8fafc', color: '#09090b', border: '1px solid #cbd5e1' };
 }
 
+/** Derive Round 1 status with fallback for legacy records without explicit round1Status. */
+function getRound1Status(student) {
+  if (student?.round1Status === 'SHORTLISTED' || student?.round1Status === 'REJECTED' || student?.round1Status === 'PENDING') {
+    return student.round1Status;
+  }
+  const st = student?.stage;
+  if (st === 'HR_INTERVIEW' || st === 'OFFERED' || st === 'SELECTED' || st === 'JOINED') return 'SHORTLISTED';
+  if (st === 'REJECTED' && !student?.round2Status) return 'REJECTED';
+  return 'PENDING';
+}
+
+/** Derive Round 2 status with fallback for legacy records without explicit round2Status. */
+function getRound2Status(student) {
+  if (student?.round2Status === 'SELECTED' || student?.round2Status === 'REJECTED' || student?.round2Status === 'PENDING') {
+    return student.round2Status;
+  }
+  const st = student?.stage;
+  if (st === 'OFFERED' || st === 'SELECTED' || st === 'JOINED') return 'SELECTED';
+  if (st === 'REJECTED' && getRound1Status(student) === 'SHORTLISTED') return 'REJECTED';
+  return 'PENDING';
+}
+
+/** Compute updated student fields for a Round 1 or Round 2 decision while keeping stage in sync. */
+function buildRoundDecisionPatch(student, round, decision) {
+  if (round === 1) {
+    if (decision === 'SHORTLISTED') {
+      const existingR2 = student.round2Status && student.round2Status !== 'PENDING' ? student.round2Status : 'PENDING';
+      const syncedStage = existingR2 === 'SELECTED' ? 'OFFERED' : existingR2 === 'REJECTED' ? 'REJECTED' : 'HR_INTERVIEW';
+      return { ...student, round1Status: 'SHORTLISTED', round2Status: existingR2, stage: syncedStage };
+    }
+    if (decision === 'REJECTED') {
+      return { ...student, round1Status: 'REJECTED', round2Status: 'PENDING', stage: 'REJECTED' };
+    }
+    return { ...student, round1Status: 'PENDING', round2Status: 'PENDING', stage: 'TECH_INTERVIEW' };
+  }
+  // Round 2 decision (candidate is Round 1 Shortlisted)
+  if (decision === 'SELECTED') {
+    return { ...student, round1Status: 'SHORTLISTED', round2Status: 'SELECTED', stage: 'OFFERED' };
+  }
+  if (decision === 'REJECTED') {
+    return { ...student, round1Status: 'SHORTLISTED', round2Status: 'REJECTED', stage: 'REJECTED' };
+  }
+  return { ...student, round1Status: 'SHORTLISTED', round2Status: 'PENDING', stage: 'HR_INTERVIEW' };
+}
+
+/** Download a candidate list as CSV for on-campus round announcements. */
+function exportRoundStudentsCsv(list, fileLabel) {
+  if (!Array.isArray(list) || list.length === 0) return;
+  const headers = ['Roll Number', 'Name', 'Email', 'Phone', 'Branch', 'CGPA', 'Round 1 Status', 'Round 2 Status', 'Stage'];
+  const rows = list.map(s => [
+    s.rollNumber || '',
+    s.name || '',
+    s.email || '',
+    s.phone || '',
+    s.branch || '',
+    s.cgpa ?? '',
+    getRound1Status(s),
+    getRound2Status(s),
+    s.stage || ''
+  ]);
+  const csv = [headers, ...rows]
+    .map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(','))
+    .join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${fileLabel.replace(/[^a-z0-9-_]+/gi, '_').toLowerCase()}_${new Date().toISOString().split('T')[0]}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/** Reusable panel card for rendering simultaneous Round 1 Shortlisted & Rejected lists. */
+function RoundResultListCard({
+  title,
+  subtitle,
+  studentsList,
+  accentColor,
+  headerBg,
+  headerBorder,
+  emptyText,
+  primaryActionLabel,
+  primaryActionStyle,
+  onPrimaryRowAction,
+  onResetRow,
+  onExport,
+  headerCta
+}) {
+  return (
+    <div className="content-card" style={{ border: `1px solid ${headerBorder}`, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+      <div style={{
+        background: headerBg,
+        borderBottom: `1px solid ${headerBorder}`,
+        padding: '10px 14px',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: '8px'
+      }}>
+        <div>
+          <div style={{ fontWeight: 800, fontSize: 'var(--font-sm)', color: accentColor, display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <span>{title}</span>
+            <span style={{
+              background: accentColor,
+              color: '#ffffff',
+              borderRadius: '999px',
+              padding: '1px 8px',
+              fontSize: '0.7rem',
+              fontWeight: 800
+            }}>
+              {studentsList.length}
+            </span>
+          </div>
+          <div style={{ fontSize: '0.72rem', color: '#52525b', marginTop: '2px' }}>{subtitle}</div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={onExport}
+            disabled={studentsList.length === 0}
+            className="btn-secondary btn-black-sm"
+            style={{ fontSize: '0.72rem', padding: '4px 8px', gap: '4px' }}
+          >
+            <Download size={12} /> Export CSV
+          </button>
+          {headerCta && (
+            <button
+              type="button"
+              onClick={headerCta.onClick}
+              disabled={studentsList.length === 0}
+              className="btn-navy btn-black-sm"
+              style={{ fontSize: '0.72rem', padding: '4px 10px', gap: '4px', fontWeight: 800 }}
+            >
+              {headerCta.label} <ArrowRight size={12} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div style={{ maxHeight: '420px', overflowY: 'auto' }}>
+        {studentsList.length === 0 ? (
+          <div style={{ padding: '26px 14px', textAlign: 'center', color: '#71717a', fontSize: 'var(--font-xs)' }}>
+            {emptyText}
+          </div>
+        ) : (
+          <table className="crm-table" style={{ width: '100%', tableLayout: 'auto' }}>
+            <thead>
+              <tr>
+                <th style={{ fontSize: '0.68rem', padding: '6px 8px' }}>Roll No</th>
+                <th style={{ fontSize: '0.68rem', padding: '6px 8px' }}>Student</th>
+                <th style={{ fontSize: '0.68rem', padding: '6px 8px' }}>Branch / CGPA</th>
+                <th style={{ fontSize: '0.68rem', padding: '6px 8px', textAlign: 'right' }}>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {studentsList.map(student => (
+                <tr key={student.id}>
+                  <td style={{ fontFamily: 'monospace', fontWeight: 700, fontSize: '0.72rem', padding: '6px 8px' }}>
+                    {student.rollNumber}
+                  </td>
+                  <td style={{ padding: '6px 8px' }}>
+                    <div style={{ fontWeight: 700, color: '#154360', fontSize: '0.78rem' }}>{student.name}</div>
+                    <div style={{ fontSize: '0.68rem', color: '#52525b' }}>{student.phone || student.email}</div>
+                  </td>
+                  <td style={{ fontSize: '0.72rem', padding: '6px 8px' }}>
+                    <span>{student.branch}</span> • <strong>{student.cgpa}</strong>
+                  </td>
+                  <td style={{ padding: '6px 8px', textAlign: 'right' }}>
+                    <div style={{ display: 'inline-flex', gap: '4px', alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        onClick={() => onPrimaryRowAction(student)}
+                        style={{
+                          fontSize: '0.68rem',
+                          fontWeight: 700,
+                          padding: '3px 7px',
+                          borderRadius: '5px',
+                          cursor: 'pointer',
+                          ...primaryActionStyle
+                        }}
+                      >
+                        {primaryActionLabel}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onResetRow(student)}
+                        title="Move back to Round 1 Pending"
+                        style={{
+                          fontSize: '0.68rem',
+                          fontWeight: 600,
+                          padding: '3px 6px',
+                          borderRadius: '5px',
+                          border: '1px solid #cbd5e1',
+                          background: '#ffffff',
+                          color: '#475569',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Undo
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function PublishedDriveBoard({
   drives,
   students,
@@ -262,6 +479,11 @@ export default function PublishedDriveBoard({
   const activeDrive = (selectedDriveId && selectedDriveId !== 'ALL')
     ? (drives.find(d => d.id === selectedDriveId) || null)
     : null;
+  const isOnCampusDrive = Boolean(activeDrive && activeDrive.mode !== 'Online');
+  const [campusViewMode, setCampusViewMode] = useState('R1'); // 'R1' | 'R1_RESULTS' | 'R2' | 'ALL'
+  const [selectedBulkIds, setSelectedBulkIds] = useState([]);
+  const [scheduleRoundFilter, setScheduleRoundFilter] = useState('ALL'); // 'ALL' | 'R1_PENDING' | 'R2_SHORTLISTED'
+
   const driveStudents = activeDrive ? students.filter(s => s.driveId === activeDrive.id) : students;
   const branches = Array.from(new Set(driveStudents.map(s => s.branch))).filter(Boolean);
 
@@ -363,12 +585,18 @@ export default function PublishedDriveBoard({
     return h * 60 + m;
   };
 
-  // All candidates belonging to selected drive
+  // All candidates belonging to selected drive (optionally filtered by interview round for on-campus drives)
+  const targetScheduleDrive = drives.find(d => d.id === scheduleDriveId) || activeDrive || null;
+  const isScheduleOnCampus = Boolean(targetScheduleDrive && targetScheduleDrive.mode !== 'Online');
   const allDriveCandidates = useMemo(() => {
-    return scheduleDriveId === 'ALL'
+    const base = scheduleDriveId === 'ALL'
       ? students
       : students.filter(s => s.driveId === scheduleDriveId);
-  }, [students, scheduleDriveId]);
+    if (!isScheduleOnCampus || scheduleRoundFilter === 'ALL') return base;
+    if (scheduleRoundFilter === 'R1_PENDING') return base.filter(s => getRound1Status(s) !== 'REJECTED');
+    if (scheduleRoundFilter === 'R2_SHORTLISTED') return base.filter(s => getRound1Status(s) === 'SHORTLISTED');
+    return base;
+  }, [students, scheduleDriveId, isScheduleOnCampus, scheduleRoundFilter]);
 
   // Day & Break Calculations (Calculated with intelligent 12h AM/PM auto-correction)
   const startMins = parseTimeToMinutes(scheduleStartTime);
@@ -565,7 +793,12 @@ export default function PublishedDriveBoard({
       return;
     }
 
-    if (!scheduleMeetLink.trim()) {
+    if (scheduleDriveId !== 'ALL' && isScheduleOnCampus === false && !scheduleMeetLink.trim()) {
+      alert('Please enter or generate a Google Meet link.');
+      return;
+    }
+
+    if (scheduleDriveId === 'ALL' && !scheduleMeetLink.trim()) {
       alert('Please enter or generate a Google Meet link.');
       return;
     }
@@ -781,6 +1014,151 @@ export default function PublishedDriveBoard({
     const matchesBranch = branchFilter === 'ALL' || s.branch === branchFilter;
     return matchesSearch && matchesBranch;
   });
+
+  // On-Campus 2-Round derived sets (respecting search & branch filters)
+  const r1ShortlistedAll = driveStudents.filter(s => getRound1Status(s) === 'SHORTLISTED');
+  const r1RejectedAll = driveStudents.filter(s => getRound1Status(s) === 'REJECTED');
+  const round1Shortlisted = filteredStudents.filter(s => getRound1Status(s) === 'SHORTLISTED');
+  const round1Rejected = filteredStudents.filter(s => getRound1Status(s) === 'REJECTED');
+  const round1Pending = filteredStudents.filter(s => getRound1Status(s) === 'PENDING');
+  const round2Candidates = round1Shortlisted;
+  const round2SelectedCount = round2Candidates.filter(s => getRound2Status(s) === 'SELECTED').length;
+  const round2RejectedCount = round2Candidates.filter(s => getRound2Status(s) === 'REJECTED').length;
+  const round2PendingCount = round2Candidates.filter(s => getRound2Status(s) === 'PENDING').length;
+
+  const displayedStudents = isOnCampusDrive && campusViewMode === 'R2'
+    ? round2Candidates
+    : filteredStudents;
+
+  const handleRoundDecision = (student, round, decision) => {
+    const updated = buildRoundDecisionPatch(student, round, decision);
+    if (onBatchUpdateStudents) {
+      onBatchUpdateStudents([updated]);
+    } else if (onUpdateCandidateStage) {
+      onUpdateCandidateStage(student.id, updated.stage, {
+        round1Status: updated.round1Status,
+        round2Status: updated.round2Status
+      });
+    }
+  };
+
+  const handleBulkRoundDecision = (targetList, round, decision) => {
+    const selected = targetList.filter(s => selectedBulkIds.includes(s.id));
+    if (selected.length === 0) return;
+    const updatedList = selected.map(s => buildRoundDecisionPatch(s, round, decision));
+    if (onBatchUpdateStudents) {
+      onBatchUpdateStudents(updatedList);
+    } else if (onUpdateCandidateStage) {
+      updatedList.forEach(u => onUpdateCandidateStage(u.id, u.stage, {
+        round1Status: u.round1Status,
+        round2Status: u.round2Status
+      }));
+    }
+    setSelectedBulkIds([]);
+    if (addToast) {
+      addToast(`Updated ${updatedList.length} candidate(s) in Round ${round}.`, 'success');
+    }
+  };
+
+  const toggleBulkSelect = (id) => {
+    setSelectedBulkIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  };
+
+  const toggleBulkSelectAll = (list) => {
+    const listIds = list.map(s => s.id);
+    const allSelected = listIds.length > 0 && listIds.every(id => selectedBulkIds.includes(id));
+    setSelectedBulkIds(allSelected ? [] : listIds);
+  };
+
+  const renderOnCampusRoundCell = (student, isCompact = false) => {
+    if (campusViewMode === 'R1') {
+      const r1 = getRound1Status(student);
+      return (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => handleRoundDecision(student, 1, r1 === 'SHORTLISTED' ? 'PENDING' : 'SHORTLISTED')}
+            style={{
+              fontSize: isCompact ? '0.68rem' : '0.72rem',
+              fontWeight: 700,
+              padding: isCompact ? '2px 6px' : '3px 8px',
+              borderRadius: '5px',
+              cursor: 'pointer',
+              border: r1 === 'SHORTLISTED' ? '1px solid #154360' : '1px solid #cbd5e1',
+              background: r1 === 'SHORTLISTED' ? '#FFDB58' : '#ffffff',
+              color: '#154360'
+            }}
+            title={r1 === 'SHORTLISTED' ? 'Click to undo Round 1 Shortlist' : 'Shortlist for Round 2'}
+          >
+            {r1 === 'SHORTLISTED' ? '✓ R1 Shortlisted' : 'Shortlist (R2)'}
+          </button>
+          <button
+            type="button"
+            onClick={() => handleRoundDecision(student, 1, r1 === 'REJECTED' ? 'PENDING' : 'REJECTED')}
+            style={{
+              fontSize: isCompact ? '0.68rem' : '0.72rem',
+              fontWeight: 700,
+              padding: isCompact ? '2px 6px' : '3px 8px',
+              borderRadius: '5px',
+              cursor: 'pointer',
+              border: r1 === 'REJECTED' ? '1px solid #dc2626' : '1px solid #fecaca',
+              background: r1 === 'REJECTED' ? '#dc2626' : '#fef2f2',
+              color: r1 === 'REJECTED' ? '#ffffff' : '#b91c1c'
+            }}
+            title={r1 === 'REJECTED' ? 'Click to undo Round 1 Rejection' : 'Reject in Round 1'}
+          >
+            {r1 === 'REJECTED' ? '✕ R1 Rejected' : 'Reject'}
+          </button>
+        </div>
+      );
+    }
+
+    if (campusViewMode === 'R2') {
+      const r2 = getRound2Status(student);
+      return (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+          <select
+            className="form-select"
+            value={r2}
+            onChange={(e) => handleRoundDecision(student, 2, e.target.value)}
+            style={{
+              fontSize: isCompact ? '0.7rem' : 'var(--font-11)',
+              padding: isCompact ? '2px 4px' : '3px 6px',
+              fontWeight: 700,
+              borderRadius: '6px',
+              width: 'auto',
+              background: r2 === 'SELECTED' ? '#FFDB58' : r2 === 'REJECTED' ? '#fef2f2' : '#ebf5fb',
+              color: r2 === 'REJECTED' ? '#b91c1c' : '#154360',
+              border: r2 === 'SELECTED' ? '1px solid #fae27a' : r2 === 'REJECTED' ? '1px solid #fecaca' : '1px solid #aed6f1'
+            }}
+          >
+            <option value="PENDING">Round 2 Pending</option>
+            <option value="SELECTED">Selected / Offered</option>
+            <option value="REJECTED">Rejected (Round 2)</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => handleRoundDecision(student, 2, r2 === 'REJECTED' ? 'PENDING' : 'REJECTED')}
+            style={{
+              fontSize: isCompact ? '0.68rem' : '0.7rem',
+              fontWeight: 700,
+              padding: isCompact ? '2px 6px' : '3px 7px',
+              borderRadius: '5px',
+              cursor: 'pointer',
+              border: r2 === 'REJECTED' ? '1px solid #dc2626' : '1px solid #fecaca',
+              background: r2 === 'REJECTED' ? '#dc2626' : '#fef2f2',
+              color: r2 === 'REJECTED' ? '#ffffff' : '#b91c1c'
+            }}
+            title={r2 === 'REJECTED' ? 'Undo Round 2 Rejection' : 'Reject in Round 2'}
+          >
+            {r2 === 'REJECTED' ? 'Rejected' : 'Reject'}
+          </button>
+        </div>
+      );
+    }
+
+    return null;
+  };
 
   // Parse rows from Google Sheet CSV or pasted clipboard text
   const parseCandidateRows = (text, targetDrive) => {
@@ -1076,17 +1454,43 @@ export default function PublishedDriveBoard({
               <select
                 className="form-select"
                 value={selectedDriveId || 'ALL'}
-                onChange={(e) => setSelectedDriveId(e.target.value)}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setSelectedDriveId(nextId);
+                  setSelectedBulkIds([]);
+                  const nextDrive = drives.find(d => d.id === nextId);
+                  if (nextDrive && nextDrive.mode !== 'Online') {
+                    setCampusViewMode('R1');
+                  }
+                }}
                 style={{ fontWeight: 700, width: 'auto', padding: '5px 10px', fontSize: 'var(--font-xs)', borderColor: '#154360', color: '#154360' }}
               >
                 <option value="ALL">All Drives ({drives.length} drives • {students.length} students)</option>
                 {drives.map(d => {
                   const dCount = students.filter(s => s.driveId === d.id).length;
+                  const modeTag = d.mode === 'Online' ? 'Online' : 'On-Campus';
                   return (
-                    <option key={d.id} value={d.id}>{d.title} ({d.collegeName}) - {dCount} students</option>
+                    <option key={d.id} value={d.id}>{d.title} ({d.collegeName}) • {modeTag} - {dCount} students</option>
                   );
                 })}
               </select>
+              {activeDrive && (
+                <span style={{
+                  fontSize: '0.7rem',
+                  fontWeight: 800,
+                  padding: '3px 8px',
+                  borderRadius: '999px',
+                  background: isOnCampusDrive ? '#eff6ff' : '#f0fdf4',
+                  color: isOnCampusDrive ? '#154360' : '#047857',
+                  border: isOnCampusDrive ? '1px solid #bfdbfe' : '1px solid #a7f3d0',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px'
+                }}>
+                  {isOnCampusDrive ? <Building2 size={11} /> : <Globe size={11} />}
+                  {isOnCampusDrive ? 'On-Campus • 2 Rounds' : 'Online Drive'}
+                </span>
+              )}
               {selectedDriveId !== 'ALL' && activeDrive && onDeleteDrive && (currentUser?.role === 'ADMIN') && (
                 <button
                   type="button"
@@ -1246,6 +1650,7 @@ export default function PublishedDriveBoard({
                 setSelectedManagerApprover('');
                 setManagerApprovalNote('');
                 setDispatchConfirmationData(null);
+                setScheduleRoundFilter(isOnCampusDrive && campusViewMode === 'R2' ? 'R2_SHORTLISTED' : 'ALL');
                 setIsScheduleModalOpen(true);
               }}
               className="btn-navy btn-black-sm"
@@ -1320,13 +1725,216 @@ export default function PublishedDriveBoard({
         </div>
       </div>
 
-      {/* Candidate Table Card */}
+      {/* On-Campus 2-Round Workflow Bar */}
+      {isOnCampusDrive && (
+        <div className="content-card" style={{ marginBottom: '12px', padding: '10px 14px', background: '#ffffff', borderLeft: '4px solid #154360' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+              {[
+                { id: 'R1', label: `1. Round 1 Interview (${driveStudents.length})` },
+                { id: 'R1_RESULTS', label: `2. Round 1 Results (${r1ShortlistedAll.length} Shortlisted • ${r1RejectedAll.length} Rejected)` },
+                { id: 'R2', label: `3. Round 2 Interview (${r1ShortlistedAll.length})` },
+                { id: 'ALL', label: `All Stages (${driveStudents.length})` },
+              ].map(tab => {
+                const active = campusViewMode === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setCampusViewMode(tab.id);
+                      setSelectedBulkIds([]);
+                    }}
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: '6px',
+                      fontSize: 'var(--font-xs)',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      border: active ? '1.5px solid #154360' : '1px solid #cbd5e1',
+                      background: active ? '#154360' : '#f8fafc',
+                      color: active ? '#FFDB58' : '#154360',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontSize: '0.72rem', fontWeight: 700 }}>
+              <span style={{ background: '#fef9c3', color: '#854d0e', border: '1px solid #fde047', padding: '2px 8px', borderRadius: '999px' }}>
+                R1 Shortlisted: {r1ShortlistedAll.length}
+              </span>
+              <span style={{ background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', padding: '2px 8px', borderRadius: '999px' }}>
+                R1 Rejected: {r1RejectedAll.length}
+              </span>
+              {campusViewMode === 'R2' && (
+                <>
+                  <span style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', padding: '2px 8px', borderRadius: '999px' }}>
+                    R2 Selected: {round2SelectedCount}
+                  </span>
+                  <span style={{ background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', padding: '2px 8px', borderRadius: '999px' }}>
+                    R2 Rejected: {round2RejectedCount}
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Simultaneous Round 1 Results View (Shortlisted & Rejected Displayed at Once) */}
+      {isOnCampusDrive && campusViewMode === 'R1_RESULTS' ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {/* Shared Search & Branch Filter Header for Results */}
+          <div className="content-card" style={{ padding: '10px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+            <div>
+              <h2 className="card-title" style={{ fontSize: 'var(--font-base)', color: '#154360', margin: 0 }}>
+                Round 1 Results — Shortlisted &amp; Rejected ({round1Shortlisted.length + round1Rejected.length} evaluated)
+              </h2>
+              <div style={{ fontSize: '0.72rem', color: '#52525b', marginTop: '2px' }}>
+                Both Round 1 Shortlisted and Rejected student lists are displayed together. Proceed to Round 2 when ready.
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+              <div style={{ position: 'relative' }}>
+                <Search size={13} color="#71717a" style={{ position: 'absolute', left: '9px', top: '8px' }} />
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="Search student..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  style={{ paddingLeft: '28px', fontSize: 'var(--font-xs)', padding: '5px 8px 5px 28px', borderRadius: '6px' }}
+                />
+              </div>
+              <select
+                className="form-select"
+                value={branchFilter}
+                onChange={(e) => setBranchFilter(e.target.value)}
+                style={{ width: 'auto', fontSize: 'var(--font-xs)', padding: '5px 8px', borderRadius: '6px' }}
+              >
+                <option value="ALL">All Branches</option>
+                {branches.map(b => (
+                  <option key={b} value={b}>{b}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {round1Pending.length > 0 && (
+            <div style={{
+              background: '#fffbeb',
+              border: '1px solid #fde68a',
+              borderRadius: '8px',
+              padding: '8px 12px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '8px',
+              fontSize: 'var(--font-xs)',
+              color: '#92400e',
+              fontWeight: 600
+            }}>
+              <span>⏳ {round1Pending.length} candidate(s) are still pending Round 1 evaluation.</span>
+              <button
+                type="button"
+                onClick={() => setCampusViewMode('R1')}
+                className="btn-secondary btn-black-sm"
+                style={{ fontSize: '0.72rem', padding: '3px 8px' }}
+              >
+                Evaluate in Round 1
+              </button>
+            </div>
+          )}
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '12px', alignItems: 'start' }}>
+            <RoundResultListCard
+              title="Round 1 Shortlisted (For Round 2)"
+              subtitle="Candidates cleared Round 1 and moving to Round 2"
+              studentsList={round1Shortlisted}
+              accentColor="#154360"
+              headerBg="#f0f9ff"
+              headerBorder="#bae6fd"
+              emptyText="No candidates shortlisted in Round 1 yet. Mark candidates as Shortlisted in Round 1 Interview."
+              primaryActionLabel="Reject"
+              primaryActionStyle={{ border: '1px solid #fecaca', background: '#fef2f2', color: '#b91c1c' }}
+              onPrimaryRowAction={(student) => handleRoundDecision(student, 1, 'REJECTED')}
+              onResetRow={(student) => handleRoundDecision(student, 1, 'PENDING')}
+              onExport={() => exportRoundStudentsCsv(round1Shortlisted, `${activeDrive?.title || 'drive'}_round1_shortlisted`)}
+              headerCta={{
+                label: 'Conduct Round 2',
+                onClick: () => setCampusViewMode('R2')
+              }}
+            />
+
+            <RoundResultListCard
+              title="Round 1 Rejected"
+              subtitle="Candidates eliminated after Round 1 interview"
+              studentsList={round1Rejected}
+              accentColor="#b91c1c"
+              headerBg="#fef2f2"
+              headerBorder="#fecaca"
+              emptyText="No candidates rejected in Round 1."
+              primaryActionLabel="Shortlist (R2)"
+              primaryActionStyle={{ border: '1px solid #bae6fd', background: '#eff6ff', color: '#154360' }}
+              onPrimaryRowAction={(student) => handleRoundDecision(student, 1, 'SHORTLISTED')}
+              onResetRow={(student) => handleRoundDecision(student, 1, 'PENDING')}
+              onExport={() => exportRoundStudentsCsv(round1Rejected, `${activeDrive?.title || 'drive'}_round1_rejected`)}
+            />
+          </div>
+        </div>
+      ) : (
+      /* Candidate Table Card */
       <div className="content-card">
         <div className="card-header-row" style={{ padding: '10px 14px' }}>
-          <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
             <h2 className="card-title" style={{ fontSize: 'var(--font-base)', lineHeight: 'var(--lh-base)', color: '#154360', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Users size={16} color="#154360" /> Students ({filteredStudents.length})
+              <Users size={16} color="#154360" />
+              {isOnCampusDrive && campusViewMode === 'R1'
+                ? `Round 1 Interview (${displayedStudents.length})`
+                : isOnCampusDrive && campusViewMode === 'R2'
+                  ? `Round 2 Interview — Shortlisted (${displayedStudents.length})`
+                  : `Students (${displayedStudents.length})`}
             </h2>
+            {isOnCampusDrive && campusViewMode === 'R1' && (
+              <button
+                type="button"
+                onClick={() => setCampusViewMode('R1_RESULTS')}
+                className="btn-navy-outline btn-black-sm"
+                style={{ fontSize: '0.72rem', padding: '4px 10px', fontWeight: 800, gap: '4px' }}
+              >
+                View Round 1 Shortlisted &amp; Rejected <ArrowRight size={12} />
+              </button>
+            )}
+            {isOnCampusDrive && campusViewMode === 'R2' && (
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.7rem', fontWeight: 700, background: '#eff6ff', color: '#154360', border: '1px solid #bfdbfe', padding: '2px 7px', borderRadius: '999px' }}>
+                  Pending: {round2PendingCount}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => exportRoundStudentsCsv(round2Candidates.filter(s => getRound2Status(s) === 'SELECTED'), `${activeDrive?.title || 'drive'}_round2_selected`)}
+                  disabled={round2SelectedCount === 0}
+                  className="btn-secondary btn-black-sm"
+                  style={{ fontSize: '0.7rem', padding: '3px 8px', gap: '4px' }}
+                >
+                  <Download size={11} /> Export Selected ({round2SelectedCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => exportRoundStudentsCsv(round2Candidates.filter(s => getRound2Status(s) === 'REJECTED'), `${activeDrive?.title || 'drive'}_round2_rejected`)}
+                  disabled={round2RejectedCount === 0}
+                  className="btn-secondary btn-black-sm"
+                  style={{ fontSize: '0.7rem', padding: '3px 8px', gap: '4px', color: '#b91c1c', borderColor: '#fecaca' }}
+                >
+                  <Download size={11} /> Export R2 Rejected ({round2RejectedCount})
+                </button>
+              </div>
+            )}
           </div>
 
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -1356,36 +1964,133 @@ export default function PublishedDriveBoard({
           </div>
         </div>
 
+        {/* Bulk Action Bar for On-Campus Round 1 & Round 2 */}
+        {isOnCampusDrive && (campusViewMode === 'R1' || campusViewMode === 'R2') && selectedBulkIds.length > 0 && (
+          <div style={{
+            background: '#eff6ff',
+            borderBottom: '1px solid #bfdbfe',
+            padding: '8px 14px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '8px'
+          }}>
+            <span style={{ fontSize: 'var(--font-xs)', fontWeight: 800, color: '#154360' }}>
+              {selectedBulkIds.length} candidate(s) selected
+            </span>
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              {campusViewMode === 'R1' ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleBulkRoundDecision(displayedStudents, 1, 'SHORTLISTED')}
+                    className="btn-mustard btn-black-sm"
+                    style={{ fontSize: '0.72rem', padding: '4px 10px', fontWeight: 800 }}
+                  >
+                    Shortlist Selected for Round 2
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleBulkRoundDecision(displayedStudents, 1, 'REJECTED')}
+                    className="btn-secondary btn-black-sm"
+                    style={{ fontSize: '0.72rem', padding: '4px 10px', fontWeight: 700, color: '#b91c1c', borderColor: '#fecaca', background: '#fef2f2' }}
+                  >
+                    Reject Selected (Round 1)
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleBulkRoundDecision(displayedStudents, 2, 'SELECTED')}
+                    className="btn-mustard btn-black-sm"
+                    style={{ fontSize: '0.72rem', padding: '4px 10px', fontWeight: 800 }}
+                  >
+                    Select / Offer Selected
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleBulkRoundDecision(displayedStudents, 2, 'REJECTED')}
+                    className="btn-secondary btn-black-sm"
+                    style={{ fontSize: '0.72rem', padding: '4px 10px', fontWeight: 700, color: '#b91c1c', borderColor: '#fecaca', background: '#fef2f2' }}
+                  >
+                    Reject Selected (Round 2)
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => setSelectedBulkIds([])}
+                className="btn-secondary btn-black-sm"
+                style={{ fontSize: '0.72rem', padding: '4px 8px' }}
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Desktop View: Full CRM Table without horizontal overflow */}
         <div className="desktop-only" style={{ width: '100%', overflowX: 'hidden' }}>
           <table className="crm-table" style={{ width: '100%', tableLayout: 'auto' }}>
             <thead>
               <tr>
+                {isOnCampusDrive && (campusViewMode === 'R1' || campusViewMode === 'R2') && (
+                  <th style={{ background: '#154360', color: '#ffffff', width: '30px', padding: '7px 8px', textAlign: 'center' }}>
+                    <input
+                      type="checkbox"
+                      checked={displayedStudents.length > 0 && displayedStudents.every(s => selectedBulkIds.includes(s.id))}
+                      onChange={() => toggleBulkSelectAll(displayedStudents)}
+                      aria-label="Select all students"
+                      style={{ cursor: 'pointer' }}
+                    />
+                  </th>
+                )}
                 <th style={{ background: '#154360', color: '#ffffff', fontSize: 'var(--font-xs)', padding: '7px 8px' }}>Roll No</th>
                 <th style={{ background: '#154360', color: '#ffffff', fontSize: 'var(--font-xs)', padding: '7px 8px' }}>Student</th>
                 <th style={{ background: '#154360', color: '#ffffff', fontSize: 'var(--font-xs)', padding: '7px 8px' }}>Branch</th>
                 <th style={{ background: '#154360', color: '#ffffff', fontSize: 'var(--font-xs)', padding: '7px 8px' }}>CGPA</th>
-                <th style={{ background: '#154360', color: '#ffffff', fontSize: 'var(--font-xs)', padding: '7px 8px' }}>Stage</th>
+                <th style={{ background: '#154360', color: '#ffffff', fontSize: 'var(--font-xs)', padding: '7px 8px' }}>
+                  {isOnCampusDrive && campusViewMode === 'R1'
+                    ? 'Round 1 Decision'
+                    : isOnCampusDrive && campusViewMode === 'R2'
+                      ? 'Round 2 Decision'
+                      : 'Stage'}
+                </th>
                 <th style={{ background: '#154360', color: '#ffffff', fontSize: 'var(--font-xs)', padding: '7px 8px' }}>Contact</th>
                 <th style={{ background: '#154360', color: '#ffffff', fontSize: 'var(--font-xs)', padding: '7px 8px' }}>Interview</th>
               </tr>
             </thead>
             <tbody>
-              {filteredStudents.length === 0 ? (
+              {displayedStudents.length === 0 ? (
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: '28px', color: '#71717a', fontSize: 'var(--font-sm)' }}>
-                    {selectedDriveId === 'ALL'
-                      ? 'No students found across campus recruitment drives.'
-                      : (
-                        <span>
-                          No students posted yet for this drive. Click <strong>"Link Sheets"</strong> above to sync or paste candidate records directly.
-                        </span>
-                      )}
+                  <td colSpan={isOnCampusDrive && (campusViewMode === 'R1' || campusViewMode === 'R2') ? 8 : 7} style={{ textAlign: 'center', padding: '28px', color: '#71717a', fontSize: 'var(--font-sm)' }}>
+                    {isOnCampusDrive && campusViewMode === 'R2'
+                      ? 'No Round 1 shortlisted candidates yet. Shortlist candidates in Round 1 Interview first.'
+                      : selectedDriveId === 'ALL'
+                        ? 'No students found across campus recruitment drives.'
+                        : (
+                          <span>
+                            No students posted yet for this drive. Click <strong>"Link Sheets"</strong> above to sync or paste candidate records directly.
+                          </span>
+                        )}
                   </td>
                 </tr>
               ) : (
-                filteredStudents.map(student => (
+                displayedStudents.map(student => (
                   <tr key={student.id}>
+                    {isOnCampusDrive && (campusViewMode === 'R1' || campusViewMode === 'R2') && (
+                      <td style={{ padding: '6px 8px', textAlign: 'center' }}>
+                        <input
+                          type="checkbox"
+                          checked={selectedBulkIds.includes(student.id)}
+                          onChange={() => toggleBulkSelect(student.id)}
+                          aria-label={`Select ${student.name}`}
+                          style={{ cursor: 'pointer' }}
+                        />
+                      </td>
+                    )}
                     <td style={{ fontFamily: 'monospace', fontWeight: 700, color: '#09090b', fontSize: 'var(--font-xs)', padding: '6px 8px' }}>
                       {student.rollNumber}
                     </td>
@@ -1463,7 +2168,9 @@ export default function PublishedDriveBoard({
                     </td>
 
                     <td style={{ padding: '6px 8px' }}>
-                      {onUpdateCandidateStage ? (
+                      {isOnCampusDrive && (campusViewMode === 'R1' || campusViewMode === 'R2') ? (
+                        renderOnCampusRoundCell(student, false)
+                      ) : onUpdateCandidateStage ? (
                         <select
                           className="form-select"
                           value={student.stage || 'ONLINE_ASSESSMENT'}
@@ -1480,6 +2187,7 @@ export default function PublishedDriveBoard({
                           <option value="APPLIED">1. Applied</option>
                           <option value="ONLINE_ASSESSMENT">2. Online Test</option>
                           <option value="TECH_INTERVIEW">3. Interview</option>
+                          <option value="HR_INTERVIEW">3b. Round 2 Shortlisted</option>
                           <option value="OFFERED">4. Selected / Offered</option>
                           <option value="REJECTED">5. Rejected</option>
                         </select>
@@ -1581,12 +2289,14 @@ export default function PublishedDriveBoard({
 
         {/* Mobile View: Clean Candidate Cards (Click to expand details) */}
         <div className="mobile-only" style={{ padding: '6px 10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          {filteredStudents.length === 0 ? (
+          {displayedStudents.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '20px 10px', color: '#71717a', fontSize: 'var(--font-xs)' }}>
-              No candidates posted yet for this drive. Click <strong>"Link Sheets"</strong> above to import students.
+              {isOnCampusDrive && campusViewMode === 'R2'
+                ? 'No Round 1 shortlisted candidates yet. Shortlist candidates in Round 1 Interview first.'
+                : <>No candidates posted yet for this drive. Click <strong>"Link Sheets"</strong> above to import students.</>}
             </div>
           ) : (
-            filteredStudents.map(student => {
+            displayedStudents.map(student => {
               const isExpanded = !!expandedStudents[student.id];
               return (
                 <div 
@@ -1692,28 +2402,35 @@ export default function PublishedDriveBoard({
                         marginTop: '2px'
                       }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0, flexShrink: 1 }}>
-                          <span style={{ fontSize: '0.72rem', color: '#154360', fontWeight: 700, flexShrink: 0 }}>Stage:</span>
-                          <select
-                            className="form-select"
-                            value={student.stage || 'ONLINE_ASSESSMENT'}
-                            onChange={(e) => onUpdateCandidateStage && onUpdateCandidateStage(student.id, e.target.value)}
-                            style={{
-                              fontSize: '0.72rem',
-                              lineHeight: 1.2,
-                              padding: '2px 4px',
-                              fontWeight: 700,
-                              borderRadius: '4px',
-                              minWidth: 0,
-                              maxWidth: '120px',
-                              ...getStageSelectColors(student.stage)
-                            }}
-                          >
-                            <option value="APPLIED">1. Applied</option>
-                            <option value="ONLINE_ASSESSMENT">2. Test</option>
-                            <option value="TECH_INTERVIEW">3. Interview</option>
-                            <option value="OFFERED">4. Selected</option>
-                            <option value="REJECTED">5. Rejected</option>
-                          </select>
+                          {isOnCampusDrive && (campusViewMode === 'R1' || campusViewMode === 'R2') ? (
+                            renderOnCampusRoundCell(student, true)
+                          ) : (
+                            <>
+                              <span style={{ fontSize: '0.72rem', color: '#154360', fontWeight: 700, flexShrink: 0 }}>Stage:</span>
+                              <select
+                                className="form-select"
+                                value={student.stage || 'ONLINE_ASSESSMENT'}
+                                onChange={(e) => onUpdateCandidateStage && onUpdateCandidateStage(student.id, e.target.value)}
+                                style={{
+                                  fontSize: '0.72rem',
+                                  lineHeight: 1.2,
+                                  padding: '2px 4px',
+                                  fontWeight: 700,
+                                  borderRadius: '4px',
+                                  minWidth: 0,
+                                  maxWidth: '120px',
+                                  ...getStageSelectColors(student.stage)
+                                }}
+                              >
+                                <option value="APPLIED">1. Applied</option>
+                                <option value="ONLINE_ASSESSMENT">2. Test</option>
+                                <option value="TECH_INTERVIEW">3. Interview</option>
+                                <option value="HR_INTERVIEW">3b. R2 Shortlisted</option>
+                                <option value="OFFERED">4. Selected</option>
+                                <option value="REJECTED">5. Rejected</option>
+                              </select>
+                            </>
+                          )}
                         </div>
 
                         <div style={{ display: 'flex', gap: '4px', alignItems: 'center', flexShrink: 0 }}>
@@ -1795,6 +2512,7 @@ export default function PublishedDriveBoard({
           )}
         </div>
       </div>
+      )}
 
       {/* =========================================================================
           LINK SHEETS / IMPORT CANDIDATES MODAL
@@ -2331,7 +3049,7 @@ export default function PublishedDriveBoard({
                   </div>
                 </div>
 
-                <div style={{ marginTop: '8px' }}>
+                <div style={{ marginTop: '8px', display: 'grid', gridTemplateColumns: isScheduleOnCampus ? '1.3fr 1fr' : '1fr', gap: '10px' }}>
                   <div className="form-group" style={{ marginBottom: 0 }}>
                     <label className="form-label">Filter Candidates by Added Drive *</label>
                     <select 
@@ -2352,6 +3070,20 @@ export default function PublishedDriveBoard({
                       )}
                     </select>
                   </div>
+                  {isScheduleOnCampus && (
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label">On-Campus Interview Round</label>
+                      <select
+                        className="form-select"
+                        value={scheduleRoundFilter}
+                        onChange={e => setScheduleRoundFilter(e.target.value)}
+                      >
+                        <option value="ALL">All Drive Candidates</option>
+                        <option value="R1_PENDING">Round 1 (Non-Rejected)</option>
+                        <option value="R2_SHORTLISTED">Round 2 (R1 Shortlisted Only)</option>
+                      </select>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -2656,7 +3388,9 @@ export default function PublishedDriveBoard({
 
                   <div className="form-group" style={{ marginBottom: 0 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                      <label className="form-label" style={{ margin: 0 }}>Google Meet Link *</label>
+                      <label className="form-label" style={{ margin: 0 }}>
+                        {isScheduleOnCampus ? 'Google Meet Link (Optional On-Campus)' : 'Google Meet Link *'}
+                      </label>
                       <button
                         type="button"
                         onClick={() => {
@@ -2674,10 +3408,10 @@ export default function PublishedDriveBoard({
                       <input 
                         type="url" 
                         className="form-input" 
-                        placeholder="https://meet.google.com/xxx-yyyy-zzz" 
+                        placeholder={isScheduleOnCampus ? 'Optional for in-person on-campus drive' : 'https://meet.google.com/xxx-yyyy-zzz'}
                         value={scheduleMeetLink} 
                         onChange={e => setScheduleMeetLink(e.target.value)} 
-                        required 
+                        required={!isScheduleOnCampus} 
                         style={{ paddingLeft: '32px' }} 
                       />
                       <Video size={14} color="#059669" style={{ position: 'absolute', left: '10px', top: '12px' }} />
