@@ -34,7 +34,9 @@ import {
   ShieldCheck,
   ChevronDown,
   ChevronUp,
-  ArrowRight
+  ArrowRight,
+  PenLine,
+  Save
 } from 'lucide-react';
 
 // Custom Time Input without browser dashed lines (--:-- --), with clean text typing and AM / PM options
@@ -274,7 +276,22 @@ function exportRoundStudentsCsv(list, fileLabel) {
   URL.revokeObjectURL(url);
 }
 
-/** Reusable panel card for rendering simultaneous Round 1 Shortlisted & Rejected lists. */
+const DEFAULT_ROUND_NAMES = {
+  round1: 'Round 1 Interview',
+  results: 'Round 1 Results',
+  round2: 'Round 2 Interview',
+  allStages: 'All Stages',
+};
+
+function loadStoredRoundConfigs() {
+  try {
+    return JSON.parse(localStorage.getItem('tacrm_drive_round_configs') || '{}');
+  } catch {
+    return {};
+  }
+}
+
+/** Reusable panel card for rendering simultaneous Round 1 Shortlisted & Rejected lists inside the same section. */
 function RoundResultListCard({
   title,
   subtitle,
@@ -283,19 +300,21 @@ function RoundResultListCard({
   headerBg,
   headerBorder,
   emptyText,
-  primaryActionLabel,
-  primaryActionStyle,
-  onPrimaryRowAction,
-  onResetRow,
+  currentDecision,
+  round2Label,
+  onChangeDecision,
   onExport,
-  headerCta
+  headerCta,
+  isEditMode = false,
+  getDraftVal,
+  onDraftChange
 }) {
   return (
-    <div className="content-card" style={{ border: `1px solid ${headerBorder}`, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+    <div style={{ border: `1px solid ${headerBorder}`, borderRadius: '10px', overflow: 'hidden', display: 'flex', flexDirection: 'column', background: '#ffffff' }}>
       <div style={{
         background: headerBg,
         borderBottom: `1px solid ${headerBorder}`,
-        padding: '10px 14px',
+        padding: '10px 12px',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -355,56 +374,92 @@ function RoundResultListCard({
                 <th style={{ fontSize: '0.68rem', padding: '6px 8px' }}>Roll No</th>
                 <th style={{ fontSize: '0.68rem', padding: '6px 8px' }}>Student</th>
                 <th style={{ fontSize: '0.68rem', padding: '6px 8px' }}>Branch / CGPA</th>
-                <th style={{ fontSize: '0.68rem', padding: '6px 8px', textAlign: 'right' }}>Action</th>
+                <th style={{ fontSize: '0.68rem', padding: '6px 8px', textAlign: 'right' }}>Decision</th>
               </tr>
             </thead>
             <tbody>
               {studentsList.map(student => (
                 <tr key={student.id}>
                   <td style={{ fontFamily: 'monospace', fontWeight: 700, fontSize: '0.72rem', padding: '6px 8px' }}>
-                    {student.rollNumber}
+                    {isEditMode ? (
+                      <input
+                        type="text"
+                        className="form-input"
+                        value={getDraftVal(student, 'rollNumber')}
+                        onChange={(e) => onDraftChange(student.id, 'rollNumber', e.target.value)}
+                        style={{ fontSize: '0.72rem', padding: '3px 6px', width: '92px', fontFamily: 'monospace' }}
+                      />
+                    ) : student.rollNumber}
                   </td>
                   <td style={{ padding: '6px 8px' }}>
-                    <div style={{ fontWeight: 700, color: '#154360', fontSize: '0.78rem' }}>{student.name}</div>
-                    <div style={{ fontSize: '0.68rem', color: '#52525b' }}>{student.phone || student.email}</div>
+                    {isEditMode ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                        <input
+                          type="text"
+                          className="form-input"
+                          value={getDraftVal(student, 'name')}
+                          onChange={(e) => onDraftChange(student.id, 'name', e.target.value)}
+                          placeholder="Name"
+                          style={{ fontSize: '0.74rem', padding: '3px 6px' }}
+                        />
+                        <input
+                          type="text"
+                          className="form-input"
+                          value={getDraftVal(student, 'phone')}
+                          onChange={(e) => onDraftChange(student.id, 'phone', e.target.value)}
+                          placeholder="Phone"
+                          style={{ fontSize: '0.7rem', padding: '2px 6px' }}
+                        />
+                      </div>
+                    ) : (
+                      <>
+                        <div style={{ fontWeight: 700, color: '#154360', fontSize: '0.78rem' }}>{student.name}</div>
+                        <div style={{ fontSize: '0.68rem', color: '#52525b' }}>{student.phone || student.email}</div>
+                      </>
+                    )}
                   </td>
                   <td style={{ fontSize: '0.72rem', padding: '6px 8px' }}>
-                    <span>{student.branch}</span> • <strong>{student.cgpa}</strong>
+                    {isEditMode ? (
+                      <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                        <input
+                          type="text"
+                          className="form-input"
+                          value={getDraftVal(student, 'branch')}
+                          onChange={(e) => onDraftChange(student.id, 'branch', e.target.value)}
+                          style={{ fontSize: '0.72rem', padding: '3px 6px', width: '75px' }}
+                        />
+                        <input
+                          type="text"
+                          className="form-input"
+                          value={getDraftVal(student, 'cgpa')}
+                          onChange={(e) => onDraftChange(student.id, 'cgpa', e.target.value)}
+                          style={{ fontSize: '0.72rem', padding: '3px 6px', width: '48px' }}
+                        />
+                      </div>
+                    ) : (
+                      <><span>{student.branch}</span> • <strong>{student.cgpa}</strong></>
+                    )}
                   </td>
                   <td style={{ padding: '6px 8px', textAlign: 'right' }}>
-                    <div style={{ display: 'inline-flex', gap: '4px', alignItems: 'center' }}>
-                      <button
-                        type="button"
-                        onClick={() => onPrimaryRowAction(student)}
-                        style={{
-                          fontSize: '0.68rem',
-                          fontWeight: 700,
-                          padding: '3px 7px',
-                          borderRadius: '5px',
-                          cursor: 'pointer',
-                          ...primaryActionStyle
-                        }}
-                      >
-                        {primaryActionLabel}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onResetRow(student)}
-                        title="Move back to Round 1 Pending"
-                        style={{
-                          fontSize: '0.68rem',
-                          fontWeight: 600,
-                          padding: '3px 6px',
-                          borderRadius: '5px',
-                          border: '1px solid #cbd5e1',
-                          background: '#ffffff',
-                          color: '#475569',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        Undo
-                      </button>
-                    </div>
+                    <select
+                      className="form-select"
+                      value={currentDecision}
+                      onChange={(e) => onChangeDecision(student, e.target.value)}
+                      style={{
+                        fontSize: '0.7rem',
+                        padding: '3px 6px',
+                        fontWeight: 700,
+                        borderRadius: '6px',
+                        width: 'auto',
+                        background: currentDecision === 'SHORTLISTED' ? '#FFDB58' : '#fef2f2',
+                        color: currentDecision === 'SHORTLISTED' ? '#154360' : '#b91c1c',
+                        border: currentDecision === 'SHORTLISTED' ? '1px solid #fae27a' : '1px solid #fecaca'
+                      }}
+                    >
+                      <option value="PENDING">Pending</option>
+                      <option value="SHORTLISTED">Shortlisted ({round2Label})</option>
+                      <option value="REJECTED">Rejected</option>
+                    </select>
                   </td>
                 </tr>
               ))}
@@ -435,6 +490,7 @@ export default function PublishedDriveBoard({
   hrPhoneNumber,
   onOpenPhoneConnectModal,
   onBatchUpdateStudents,
+  onUpdateDrive,
   addToast,
   currentUser,
   users = []
@@ -483,6 +539,93 @@ export default function PublishedDriveBoard({
   const [campusViewMode, setCampusViewMode] = useState('R1'); // 'R1' | 'R1_RESULTS' | 'R2' | 'ALL'
   const [selectedBulkIds, setSelectedBulkIds] = useState([]);
   const [scheduleRoundFilter, setScheduleRoundFilter] = useState('ALL'); // 'ALL' | 'R1_PENDING' | 'R2_SHORTLISTED'
+  const [localRoundConfigs, setLocalRoundConfigs] = useState(loadStoredRoundConfigs);
+  const [isSectionEditMode, setIsSectionEditMode] = useState(false);
+  const [draftRoundNames, setDraftRoundNames] = useState(DEFAULT_ROUND_NAMES);
+  const [draftStudentEdits, setDraftStudentEdits] = useState({});
+
+  const roundNames = useMemo(() => {
+    const driveKey = activeDrive?.id;
+    const fromStorage = driveKey ? localRoundConfigs[driveKey] : null;
+    return {
+      ...DEFAULT_ROUND_NAMES,
+      ...(activeDrive?.roundNames || {}),
+      ...(fromStorage || {}),
+    };
+  }, [activeDrive, localRoundConfigs]);
+
+  const getDraftStudentValue = (student, field) => {
+    const draft = draftStudentEdits[student.id];
+    if (draft && draft[field] !== undefined) return draft[field];
+    return student[field] ?? '';
+  };
+
+  const handleDraftStudentChange = (studentId, field, value) => {
+    setDraftStudentEdits(prev => ({
+      ...prev,
+      [studentId]: {
+        ...(prev[studentId] || {}),
+        [field]: value
+      }
+    }));
+  };
+
+  const startSectionEdit = () => {
+    setDraftRoundNames({ ...roundNames });
+    setDraftStudentEdits({});
+    setIsSectionEditMode(true);
+  };
+
+  const cancelSectionEdit = () => {
+    setDraftStudentEdits({});
+    setIsSectionEditMode(false);
+  };
+
+  const saveSectionEdits = () => {
+    const cleanedNames = {
+      round1: (draftRoundNames.round1 || '').trim() || DEFAULT_ROUND_NAMES.round1,
+      results: (draftRoundNames.results || '').trim() || DEFAULT_ROUND_NAMES.results,
+      round2: (draftRoundNames.round2 || '').trim() || DEFAULT_ROUND_NAMES.round2,
+      allStages: (draftRoundNames.allStages || '').trim() || DEFAULT_ROUND_NAMES.allStages,
+    };
+
+    if (activeDrive?.id) {
+      const nextConfigs = { ...localRoundConfigs, [activeDrive.id]: cleanedNames };
+      setLocalRoundConfigs(nextConfigs);
+      try { localStorage.setItem('tacrm_drive_round_configs', JSON.stringify(nextConfigs)); } catch {}
+      if (onUpdateDrive) {
+        onUpdateDrive({ ...activeDrive, roundNames: cleanedNames });
+      }
+    }
+
+    const editedIds = Object.keys(draftStudentEdits);
+    if (editedIds.length > 0 && onBatchUpdateStudents) {
+      const updates = editedIds
+        .map(id => {
+          const orig = students.find(s => s.id === id);
+          if (!orig) return null;
+          const patch = draftStudentEdits[id];
+          const nextCgpa = patch.cgpa !== undefined
+            ? (patch.cgpa === '' ? orig.cgpa : (isNaN(parseFloat(patch.cgpa)) ? orig.cgpa : parseFloat(patch.cgpa)))
+            : orig.cgpa;
+          return {
+            ...orig,
+            ...patch,
+            cgpa: nextCgpa
+          };
+        })
+        .filter(Boolean);
+      if (updates.length > 0) {
+        onBatchUpdateStudents(updates);
+      }
+    }
+
+    setDraftStudentEdits({});
+    setIsSectionEditMode(false);
+    if (addToast) {
+      addToast('Saved round names and candidate changes!', 'success');
+    }
+  };
 
   const driveStudents = activeDrive ? students.filter(s => s.driveId === activeDrive.id) : students;
   const branches = Array.from(new Set(driveStudents.map(s => s.branch))).filter(Boolean);
@@ -1074,86 +1217,50 @@ export default function PublishedDriveBoard({
     if (campusViewMode === 'R1') {
       const r1 = getRound1Status(student);
       return (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            onClick={() => handleRoundDecision(student, 1, r1 === 'SHORTLISTED' ? 'PENDING' : 'SHORTLISTED')}
-            style={{
-              fontSize: isCompact ? '0.68rem' : '0.72rem',
-              fontWeight: 700,
-              padding: isCompact ? '2px 6px' : '3px 8px',
-              borderRadius: '5px',
-              cursor: 'pointer',
-              border: r1 === 'SHORTLISTED' ? '1px solid #154360' : '1px solid #cbd5e1',
-              background: r1 === 'SHORTLISTED' ? '#FFDB58' : '#ffffff',
-              color: '#154360'
-            }}
-            title={r1 === 'SHORTLISTED' ? 'Click to undo Round 1 Shortlist' : 'Shortlist for Round 2'}
-          >
-            {r1 === 'SHORTLISTED' ? '✓ R1 Shortlisted' : 'Shortlist (R2)'}
-          </button>
-          <button
-            type="button"
-            onClick={() => handleRoundDecision(student, 1, r1 === 'REJECTED' ? 'PENDING' : 'REJECTED')}
-            style={{
-              fontSize: isCompact ? '0.68rem' : '0.72rem',
-              fontWeight: 700,
-              padding: isCompact ? '2px 6px' : '3px 8px',
-              borderRadius: '5px',
-              cursor: 'pointer',
-              border: r1 === 'REJECTED' ? '1px solid #dc2626' : '1px solid #fecaca',
-              background: r1 === 'REJECTED' ? '#dc2626' : '#fef2f2',
-              color: r1 === 'REJECTED' ? '#ffffff' : '#b91c1c'
-            }}
-            title={r1 === 'REJECTED' ? 'Click to undo Round 1 Rejection' : 'Reject in Round 1'}
-          >
-            {r1 === 'REJECTED' ? '✕ R1 Rejected' : 'Reject'}
-          </button>
-        </div>
+        <select
+          className="form-select"
+          value={r1}
+          onChange={(e) => handleRoundDecision(student, 1, e.target.value)}
+          style={{
+            fontSize: isCompact ? '0.7rem' : 'var(--font-11)',
+            padding: isCompact ? '2px 6px' : '3px 8px',
+            fontWeight: 700,
+            borderRadius: '6px',
+            width: 'auto',
+            background: r1 === 'SHORTLISTED' ? '#FFDB58' : r1 === 'REJECTED' ? '#fef2f2' : '#f8fafc',
+            color: r1 === 'REJECTED' ? '#b91c1c' : '#154360',
+            border: r1 === 'SHORTLISTED' ? '1px solid #fae27a' : r1 === 'REJECTED' ? '1px solid #fecaca' : '1px solid #cbd5e1'
+          }}
+        >
+          <option value="PENDING">Select Decision</option>
+          <option value="SHORTLISTED">Shortlisted ({roundNames.round2})</option>
+          <option value="REJECTED">Rejected</option>
+        </select>
       );
     }
 
     if (campusViewMode === 'R2') {
       const r2 = getRound2Status(student);
       return (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
-          <select
-            className="form-select"
-            value={r2}
-            onChange={(e) => handleRoundDecision(student, 2, e.target.value)}
-            style={{
-              fontSize: isCompact ? '0.7rem' : 'var(--font-11)',
-              padding: isCompact ? '2px 4px' : '3px 6px',
-              fontWeight: 700,
-              borderRadius: '6px',
-              width: 'auto',
-              background: r2 === 'SELECTED' ? '#FFDB58' : r2 === 'REJECTED' ? '#fef2f2' : '#ebf5fb',
-              color: r2 === 'REJECTED' ? '#b91c1c' : '#154360',
-              border: r2 === 'SELECTED' ? '1px solid #fae27a' : r2 === 'REJECTED' ? '1px solid #fecaca' : '1px solid #aed6f1'
-            }}
-          >
-            <option value="PENDING">Round 2 Pending</option>
-            <option value="SELECTED">Selected / Offered</option>
-            <option value="REJECTED">Rejected (Round 2)</option>
-          </select>
-          <button
-            type="button"
-            onClick={() => handleRoundDecision(student, 2, r2 === 'REJECTED' ? 'PENDING' : 'REJECTED')}
-            style={{
-              fontSize: isCompact ? '0.68rem' : '0.7rem',
-              fontWeight: 700,
-              padding: isCompact ? '2px 6px' : '3px 7px',
-              borderRadius: '5px',
-              cursor: 'pointer',
-              border: r2 === 'REJECTED' ? '1px solid #dc2626' : '1px solid #fecaca',
-              background: r2 === 'REJECTED' ? '#dc2626' : '#fef2f2',
-              color: r2 === 'REJECTED' ? '#ffffff' : '#b91c1c'
-            }}
-            title={r2 === 'REJECTED' ? 'Undo Round 2 Rejection' : 'Reject in Round 2'}
-          >
-            {r2 === 'REJECTED' ? 'Rejected' : 'Reject'}
-          </button>
-        </div>
+        <select
+          className="form-select"
+          value={r2}
+          onChange={(e) => handleRoundDecision(student, 2, e.target.value)}
+          style={{
+            fontSize: isCompact ? '0.7rem' : 'var(--font-11)',
+            padding: isCompact ? '2px 6px' : '3px 8px',
+            fontWeight: 700,
+            borderRadius: '6px',
+            width: 'auto',
+            background: r2 === 'SELECTED' ? '#FFDB58' : r2 === 'REJECTED' ? '#fef2f2' : '#ebf5fb',
+            color: r2 === 'REJECTED' ? '#b91c1c' : '#154360',
+            border: r2 === 'SELECTED' ? '1px solid #fae27a' : r2 === 'REJECTED' ? '1px solid #fecaca' : '1px solid #aed6f1'
+          }}
+        >
+          <option value="PENDING">{roundNames.round2} Pending</option>
+          <option value="SELECTED">Selected / Offered</option>
+          <option value="REJECTED">Rejected</option>
+        </select>
       );
     }
 
@@ -1458,6 +1565,8 @@ export default function PublishedDriveBoard({
                   const nextId = e.target.value;
                   setSelectedDriveId(nextId);
                   setSelectedBulkIds([]);
+                  setIsSectionEditMode(false);
+                  setDraftStudentEdits({});
                   const nextDrive = drives.find(d => d.id === nextId);
                   if (nextDrive && nextDrive.mode !== 'Online') {
                     setCampusViewMode('R1');
@@ -1731,10 +1840,10 @@ export default function PublishedDriveBoard({
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
               {[
-                { id: 'R1', label: `1. Round 1 Interview (${driveStudents.length})` },
-                { id: 'R1_RESULTS', label: `2. Round 1 Results (${r1ShortlistedAll.length} Shortlisted • ${r1RejectedAll.length} Rejected)` },
-                { id: 'R2', label: `3. Round 2 Interview (${r1ShortlistedAll.length})` },
-                { id: 'ALL', label: `All Stages (${driveStudents.length})` },
+                { id: 'R1', label: `1. ${roundNames.round1} (${driveStudents.length})` },
+                { id: 'R1_RESULTS', label: `2. ${roundNames.results} (${r1ShortlistedAll.length} Shortlisted • ${r1RejectedAll.length} Rejected)` },
+                { id: 'R2', label: `3. ${roundNames.round2} (${r1ShortlistedAll.length})` },
+                { id: 'ALL', label: `${roundNames.allStages} (${driveStudents.length})` },
               ].map(tab => {
                 const active = campusViewMode === tab.id;
                 return (
@@ -1780,135 +1889,87 @@ export default function PublishedDriveBoard({
                   </span>
                 </>
               )}
+              {!isSectionEditMode ? (
+                <button
+                  type="button"
+                  onClick={startSectionEdit}
+                  className="btn-navy-outline btn-black-sm"
+                  style={{ fontSize: '0.72rem', padding: '4px 10px', fontWeight: 800, gap: '4px' }}
+                  title="Edit round names and student details in this section"
+                >
+                  <PenLine size={12} /> Edit
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={saveSectionEdits}
+                    className="btn-mustard btn-black-sm"
+                    style={{ fontSize: '0.72rem', padding: '4px 10px', fontWeight: 800, gap: '4px' }}
+                  >
+                    <Save size={12} color="#154360" /> Save Changes
+                  </button>
+                  <button
+                    type="button"
+                    onClick={cancelSectionEdit}
+                    className="btn-secondary btn-black-sm"
+                    style={{ fontSize: '0.72rem', padding: '4px 8px' }}
+                  >
+                    Cancel
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>
       )}
 
-      {/* Simultaneous Round 1 Results View (Shortlisted & Rejected Displayed at Once) */}
-      {isOnCampusDrive && campusViewMode === 'R1_RESULTS' ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {/* Shared Search & Branch Filter Header for Results */}
-          <div className="content-card" style={{ padding: '10px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
-            <div>
-              <h2 className="card-title" style={{ fontSize: 'var(--font-base)', color: '#154360', margin: 0 }}>
-                Round 1 Results — Shortlisted &amp; Rejected ({round1Shortlisted.length + round1Rejected.length} evaluated)
-              </h2>
-              <div style={{ fontSize: '0.72rem', color: '#52525b', marginTop: '2px' }}>
-                Both Round 1 Shortlisted and Rejected student lists are displayed together. Proceed to Round 2 when ready.
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-              <div style={{ position: 'relative' }}>
-                <Search size={13} color="#71717a" style={{ position: 'absolute', left: '9px', top: '8px' }} />
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="Search student..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  style={{ paddingLeft: '28px', fontSize: 'var(--font-xs)', padding: '5px 8px 5px 28px', borderRadius: '6px' }}
-                />
-              </div>
-              <select
-                className="form-select"
-                value={branchFilter}
-                onChange={(e) => setBranchFilter(e.target.value)}
-                style={{ width: 'auto', fontSize: 'var(--font-xs)', padding: '5px 8px', borderRadius: '6px' }}
-              >
-                <option value="ALL">All Branches</option>
-                {branches.map(b => (
-                  <option key={b} value={b}>{b}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {round1Pending.length > 0 && (
-            <div style={{
-              background: '#fffbeb',
-              border: '1px solid #fde68a',
-              borderRadius: '8px',
-              padding: '8px 12px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '8px',
-              fontSize: 'var(--font-xs)',
-              color: '#92400e',
-              fontWeight: 600
-            }}>
-              <span>⏳ {round1Pending.length} candidate(s) are still pending Round 1 evaluation.</span>
-              <button
-                type="button"
-                onClick={() => setCampusViewMode('R1')}
-                className="btn-secondary btn-black-sm"
-                style={{ fontSize: '0.72rem', padding: '3px 8px' }}
-              >
-                Evaluate in Round 1
-              </button>
-            </div>
-          )}
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '12px', alignItems: 'start' }}>
-            <RoundResultListCard
-              title="Round 1 Shortlisted (For Round 2)"
-              subtitle="Candidates cleared Round 1 and moving to Round 2"
-              studentsList={round1Shortlisted}
-              accentColor="#154360"
-              headerBg="#f0f9ff"
-              headerBorder="#bae6fd"
-              emptyText="No candidates shortlisted in Round 1 yet. Mark candidates as Shortlisted in Round 1 Interview."
-              primaryActionLabel="Reject"
-              primaryActionStyle={{ border: '1px solid #fecaca', background: '#fef2f2', color: '#b91c1c' }}
-              onPrimaryRowAction={(student) => handleRoundDecision(student, 1, 'REJECTED')}
-              onResetRow={(student) => handleRoundDecision(student, 1, 'PENDING')}
-              onExport={() => exportRoundStudentsCsv(round1Shortlisted, `${activeDrive?.title || 'drive'}_round1_shortlisted`)}
-              headerCta={{
-                label: 'Conduct Round 2',
-                onClick: () => setCampusViewMode('R2')
-              }}
-            />
-
-            <RoundResultListCard
-              title="Round 1 Rejected"
-              subtitle="Candidates eliminated after Round 1 interview"
-              studentsList={round1Rejected}
-              accentColor="#b91c1c"
-              headerBg="#fef2f2"
-              headerBorder="#fecaca"
-              emptyText="No candidates rejected in Round 1."
-              primaryActionLabel="Shortlist (R2)"
-              primaryActionStyle={{ border: '1px solid #bae6fd', background: '#eff6ff', color: '#154360' }}
-              onPrimaryRowAction={(student) => handleRoundDecision(student, 1, 'SHORTLISTED')}
-              onResetRow={(student) => handleRoundDecision(student, 1, 'PENDING')}
-              onExport={() => exportRoundStudentsCsv(round1Rejected, `${activeDrive?.title || 'drive'}_round1_rejected`)}
-            />
-          </div>
-        </div>
-      ) : (
-      /* Candidate Table Card */
+      {/* Unified Candidate & Results Section Card */}
       <div className="content-card">
-        <div className="card-header-row" style={{ padding: '10px 14px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+        <div className="card-header-row" style={{ padding: '10px 14px', flexWrap: 'wrap', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <h2 className="card-title" style={{ fontSize: 'var(--font-base)', lineHeight: 'var(--lh-base)', color: '#154360', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Users size={16} color="#154360" />
               {isOnCampusDrive && campusViewMode === 'R1'
-                ? `Round 1 Interview (${displayedStudents.length})`
-                : isOnCampusDrive && campusViewMode === 'R2'
-                  ? `Round 2 Interview — Shortlisted (${displayedStudents.length})`
-                  : `Students (${displayedStudents.length})`}
+                ? `${roundNames.round1} (${displayedStudents.length})`
+                : isOnCampusDrive && campusViewMode === 'R1_RESULTS'
+                  ? `${roundNames.results} — Shortlisted (${round1Shortlisted.length}) & Rejected (${round1Rejected.length})`
+                  : isOnCampusDrive && campusViewMode === 'R2'
+                    ? `${roundNames.round2} — Shortlisted (${displayedStudents.length})`
+                    : isOnCampusDrive
+                      ? `${roundNames.allStages} (${displayedStudents.length})`
+                      : `Students (${displayedStudents.length})`}
             </h2>
             {isOnCampusDrive && campusViewMode === 'R1' && (
               <button
                 type="button"
                 onClick={() => setCampusViewMode('R1_RESULTS')}
-                className="btn-navy-outline btn-black-sm"
+                className="btn-navy btn-black-sm"
                 style={{ fontSize: '0.72rem', padding: '4px 10px', fontWeight: 800, gap: '4px' }}
               >
-                View Round 1 Shortlisted &amp; Rejected <ArrowRight size={12} />
+                Results ({r1ShortlistedAll.length} Shortlisted • {r1RejectedAll.length} Rejected) <ArrowRight size={12} />
               </button>
+            )}
+            {isOnCampusDrive && campusViewMode === 'R1_RESULTS' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setCampusViewMode('R1')}
+                  className="btn-secondary btn-black-sm"
+                  style={{ fontSize: '0.72rem', padding: '4px 10px', fontWeight: 700 }}
+                >
+                  ← Back to {roundNames.round1}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCampusViewMode('R2')}
+                  disabled={round1Shortlisted.length === 0}
+                  className="btn-mustard btn-black-sm"
+                  style={{ fontSize: '0.72rem', padding: '4px 10px', fontWeight: 800, gap: '4px' }}
+                >
+                  Conduct {roundNames.round2} ({round1Shortlisted.length}) <ArrowRight size={12} />
+                </button>
+              </>
             )}
             {isOnCampusDrive && campusViewMode === 'R2' && (
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
@@ -1937,7 +1998,7 @@ export default function PublishedDriveBoard({
             )}
           </div>
 
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
             <div style={{ position: 'relative' }}>
               <Search size={13} color="#71717a" style={{ position: 'absolute', left: '9px', top: '8px' }} />
               <input
@@ -1961,8 +2022,185 @@ export default function PublishedDriveBoard({
                 <option key={b} value={b}>{b}</option>
               ))}
             </select>
+
+            {!isOnCampusDrive && (
+              !isSectionEditMode ? (
+                <button
+                  type="button"
+                  onClick={startSectionEdit}
+                  className="btn-navy-outline btn-black-sm"
+                  style={{ fontSize: '0.72rem', padding: '4px 10px', fontWeight: 800, gap: '4px' }}
+                >
+                  <PenLine size={12} /> Edit
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={saveSectionEdits}
+                    className="btn-mustard btn-black-sm"
+                    style={{ fontSize: '0.72rem', padding: '4px 10px', fontWeight: 800, gap: '4px' }}
+                  >
+                    <Save size={12} color="#154360" /> Save Changes
+                  </button>
+                  <button
+                    type="button"
+                    onClick={cancelSectionEdit}
+                    className="btn-secondary btn-black-sm"
+                    style={{ fontSize: '0.72rem', padding: '4px 8px' }}
+                  >
+                    Cancel
+                  </button>
+                </>
+              )
+            )}
           </div>
         </div>
+
+        {/* Inline Edit Section Panel (Round Names + Instructions) */}
+        {isSectionEditMode && (
+          <div style={{
+            background: '#fffbeb',
+            borderBottom: '1px solid #fde68a',
+            padding: '10px 14px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+              <span style={{ fontSize: '0.76rem', fontWeight: 800, color: '#92400e', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <PenLine size={13} color="#d97706" /> Edit Mode Active — Edit round names and any candidate field below, then click &quot;Save Changes&quot;
+              </span>
+              {isOnCampusDrive && (
+                <button
+                  type="button"
+                  onClick={() => setDraftRoundNames({ ...DEFAULT_ROUND_NAMES })}
+                  className="btn-secondary btn-black-sm"
+                  style={{ fontSize: '0.7rem', padding: '2px 8px' }}
+                >
+                  Reset Round Names
+                </button>
+              )}
+            </div>
+            {isOnCampusDrive && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.68rem', fontWeight: 700, color: '#78350f', marginBottom: '2px' }}>Round 1 Name</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={draftRoundNames.round1}
+                    onChange={(e) => setDraftRoundNames(prev => ({ ...prev, round1: e.target.value }))}
+                    style={{ fontSize: '0.76rem', padding: '4px 8px', background: '#ffffff' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.68rem', fontWeight: 700, color: '#78350f', marginBottom: '2px' }}>Results Tab Name</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={draftRoundNames.results}
+                    onChange={(e) => setDraftRoundNames(prev => ({ ...prev, results: e.target.value }))}
+                    style={{ fontSize: '0.76rem', padding: '4px 8px', background: '#ffffff' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.68rem', fontWeight: 700, color: '#78350f', marginBottom: '2px' }}>Round 2 Name</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={draftRoundNames.round2}
+                    onChange={(e) => setDraftRoundNames(prev => ({ ...prev, round2: e.target.value }))}
+                    style={{ fontSize: '0.76rem', padding: '4px 8px', background: '#ffffff' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.68rem', fontWeight: 700, color: '#78350f', marginBottom: '2px' }}>All Stages Tab Name</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={draftRoundNames.allStages}
+                    onChange={(e) => setDraftRoundNames(prev => ({ ...prev, allStages: e.target.value }))}
+                    style={{ fontSize: '0.76rem', padding: '4px 8px', background: '#ffffff' }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Same-Section Simultaneous Results View (Shortlisted Separate & Rejected Separate) */}
+        {isOnCampusDrive && campusViewMode === 'R1_RESULTS' ? (
+          <div style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '12px', background: '#f8fafc' }}>
+            {round1Pending.length > 0 && (
+              <div style={{
+                background: '#fffbeb',
+                border: '1px solid #fde68a',
+                borderRadius: '8px',
+                padding: '8px 12px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '8px',
+                fontSize: 'var(--font-xs)',
+                color: '#92400e',
+                fontWeight: 600
+              }}>
+                <span>⏳ {round1Pending.length} candidate(s) are still pending {roundNames.round1} evaluation.</span>
+                <button
+                  type="button"
+                  onClick={() => setCampusViewMode('R1')}
+                  className="btn-secondary btn-black-sm"
+                  style={{ fontSize: '0.72rem', padding: '3px 8px' }}
+                >
+                  Evaluate in {roundNames.round1}
+                </button>
+              </div>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '12px', alignItems: 'start' }}>
+              <RoundResultListCard
+                title={`${roundNames.round1} — Shortlisted`}
+                subtitle={`Selected for ${roundNames.round2}`}
+                studentsList={round1Shortlisted}
+                accentColor="#154360"
+                headerBg="#f0f9ff"
+                headerBorder="#bae6fd"
+                emptyText={`No candidates shortlisted in ${roundNames.round1} yet.`}
+                currentDecision="SHORTLISTED"
+                round2Label={roundNames.round2}
+                onChangeDecision={(student, nextDecision) => handleRoundDecision(student, 1, nextDecision)}
+                onExport={() => exportRoundStudentsCsv(round1Shortlisted, `${activeDrive?.title || 'drive'}_round1_shortlisted`)}
+                headerCta={{
+                  label: `Conduct ${roundNames.round2}`,
+                  onClick: () => setCampusViewMode('R2')
+                }}
+                isEditMode={isSectionEditMode}
+                getDraftVal={getDraftStudentValue}
+                onDraftChange={handleDraftStudentChange}
+              />
+
+              <RoundResultListCard
+                title={`${roundNames.round1} — Rejected`}
+                subtitle={`Not moving forward from ${roundNames.round1}`}
+                studentsList={round1Rejected}
+                accentColor="#b91c1c"
+                headerBg="#fef2f2"
+                headerBorder="#fecaca"
+                emptyText={`No candidates rejected in ${roundNames.round1}.`}
+                currentDecision="REJECTED"
+                round2Label={roundNames.round2}
+                onChangeDecision={(student, nextDecision) => handleRoundDecision(student, 1, nextDecision)}
+                onExport={() => exportRoundStudentsCsv(round1Rejected, `${activeDrive?.title || 'drive'}_round1_rejected`)}
+                isEditMode={isSectionEditMode}
+                getDraftVal={getDraftStudentValue}
+                onDraftChange={handleDraftStudentChange}
+              />
+            </div>
+          </div>
+        ) : (
+        <>
 
         {/* Bulk Action Bar for On-Campus Round 1 & Round 2 */}
         {isOnCampusDrive && (campusViewMode === 'R1' || campusViewMode === 'R2') && selectedBulkIds.length > 0 && (
@@ -2053,9 +2291,9 @@ export default function PublishedDriveBoard({
                 <th style={{ background: '#154360', color: '#ffffff', fontSize: 'var(--font-xs)', padding: '7px 8px' }}>CGPA</th>
                 <th style={{ background: '#154360', color: '#ffffff', fontSize: 'var(--font-xs)', padding: '7px 8px' }}>
                   {isOnCampusDrive && campusViewMode === 'R1'
-                    ? 'Round 1 Decision'
+                    ? `${roundNames.round1} Decision`
                     : isOnCampusDrive && campusViewMode === 'R2'
-                      ? 'Round 2 Decision'
+                      ? `${roundNames.round2} Decision`
                       : 'Stage'}
                 </th>
                 <th style={{ background: '#154360', color: '#ffffff', fontSize: 'var(--font-xs)', padding: '7px 8px' }}>Contact</th>
@@ -2092,79 +2330,139 @@ export default function PublishedDriveBoard({
                       </td>
                     )}
                     <td style={{ fontFamily: 'monospace', fontWeight: 700, color: '#09090b', fontSize: 'var(--font-xs)', padding: '6px 8px' }}>
-                      {student.rollNumber}
+                      {isSectionEditMode ? (
+                        <input
+                          type="text"
+                          className="form-input"
+                          value={getDraftStudentValue(student, 'rollNumber')}
+                          onChange={(e) => handleDraftStudentChange(student.id, 'rollNumber', e.target.value)}
+                          style={{ fontSize: 'var(--font-xs)', padding: '3px 6px', width: '96px', fontFamily: 'monospace' }}
+                        />
+                      ) : student.rollNumber}
                     </td>
 
                     <td style={{ padding: '6px 8px' }}>
-                      <div style={{ fontWeight: 700, color: '#154360', fontSize: 'var(--font-sm)' }}>
-                        {student.name}
-                      </div>
-                      <div style={{ fontSize: 'var(--font-11)', color: '#52525b', lineHeight: 'var(--lh-11)' }}>
-                        {student.email}
-                      </div>
-                      {selectedDriveId === 'ALL' && (
-                        <div style={{ fontSize: '0.68rem', color: '#0369a1', marginTop: '2px', fontWeight: 600 }}>
-                          🏢 {drives.find(d => d.id === student.driveId)?.title || student.driveTitle || 'Drive'} ({drives.find(d => d.id === student.driveId)?.collegeName || student.collegeName || 'Campus'})
+                      {isSectionEditMode ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', minWidth: '150px' }}>
+                          <input
+                            type="text"
+                            className="form-input"
+                            value={getDraftStudentValue(student, 'name')}
+                            onChange={(e) => handleDraftStudentChange(student.id, 'name', e.target.value)}
+                            placeholder="Student Name"
+                            style={{ fontSize: 'var(--font-xs)', padding: '3px 6px', fontWeight: 700 }}
+                          />
+                          <input
+                            type="email"
+                            className="form-input"
+                            value={getDraftStudentValue(student, 'email')}
+                            onChange={(e) => handleDraftStudentChange(student.id, 'email', e.target.value)}
+                            placeholder="Email"
+                            style={{ fontSize: '0.7rem', padding: '2px 6px' }}
+                          />
+                          <input
+                            type="text"
+                            className="form-input"
+                            value={getDraftStudentValue(student, 'interviewTime')}
+                            onChange={(e) => handleDraftStudentChange(student.id, 'interviewTime', e.target.value)}
+                            placeholder="Interview time slot (e.g. 9:00 AM - 9:10 AM)"
+                            style={{ fontSize: '0.68rem', padding: '2px 6px' }}
+                          />
                         </div>
-                      )}
-                      {student.interviewTime && (
-                        <div style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          background: '#eff6ff',
-                          border: '1px solid #bfdbfe',
-                          color: '#1d4ed8',
-                          borderRadius: '4px',
-                          padding: '1px 6px',
-                          fontSize: '0.68rem',
-                          fontWeight: 700,
-                          marginTop: '3px',
-                          whiteSpace: 'nowrap'
-                        }}>
-                          <Clock size={10} color="#1d4ed8" style={{ flexShrink: 0 }} />
-                          <span style={{ whiteSpace: 'nowrap' }}>{student.interviewTime}</span>
-                          {student.meetLink && (
-                            <span 
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                window.open(student.meetLink, '_blank');
-                              }}
-                              style={{ 
-                                cursor: 'pointer', 
-                                color: '#059669', 
-                                background: '#ecfdf5', 
-                                padding: '0 4px', 
-                                borderRadius: '3px', 
-                                display: 'inline-flex', 
-                                alignItems: 'center', 
-                                gap: '2px',
-                                marginLeft: '2px'
-                              }}
-                              title="Click to Open Google Meet Room"
-                            >
-                              <Video size={9} /> Meet
-                            </span>
+                      ) : (
+                        <>
+                          <div style={{ fontWeight: 700, color: '#154360', fontSize: 'var(--font-sm)' }}>
+                            {student.name}
+                          </div>
+                          <div style={{ fontSize: 'var(--font-11)', color: '#52525b', lineHeight: 'var(--lh-11)' }}>
+                            {student.email}
+                          </div>
+                          {selectedDriveId === 'ALL' && (
+                            <div style={{ fontSize: '0.68rem', color: '#0369a1', marginTop: '2px', fontWeight: 600 }}>
+                              🏢 {drives.find(d => d.id === student.driveId)?.title || student.driveTitle || 'Drive'} ({drives.find(d => d.id === student.driveId)?.collegeName || student.collegeName || 'Campus'})
+                            </div>
                           )}
-                        </div>
+                          {student.interviewTime && (
+                            <div style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              background: '#eff6ff',
+                              border: '1px solid #bfdbfe',
+                              color: '#1d4ed8',
+                              borderRadius: '4px',
+                              padding: '1px 6px',
+                              fontSize: '0.68rem',
+                              fontWeight: 700,
+                              marginTop: '3px',
+                              whiteSpace: 'nowrap'
+                            }}>
+                              <Clock size={10} color="#1d4ed8" style={{ flexShrink: 0 }} />
+                              <span style={{ whiteSpace: 'nowrap' }}>{student.interviewTime}</span>
+                              {student.meetLink && (
+                                <span 
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    window.open(student.meetLink, '_blank');
+                                  }}
+                                  style={{ 
+                                    cursor: 'pointer', 
+                                    color: '#059669', 
+                                    background: '#ecfdf5', 
+                                    padding: '0 4px', 
+                                    borderRadius: '3px', 
+                                    display: 'inline-flex', 
+                                    alignItems: 'center', 
+                                    gap: '2px',
+                                    marginLeft: '2px'
+                                  }}
+                                  title="Click to Open Google Meet Room"
+                                >
+                                  <Video size={9} /> Meet
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </>
                       )}
                     </td>
 
                     <td style={{ fontSize: 'var(--font-xs)', padding: '6px 8px' }}>
-                      {student.branch}
+                      {isSectionEditMode ? (
+                        <input
+                          type="text"
+                          className="form-input"
+                          value={getDraftStudentValue(student, 'branch')}
+                          onChange={(e) => handleDraftStudentChange(student.id, 'branch', e.target.value)}
+                          style={{ fontSize: 'var(--font-xs)', padding: '3px 6px', width: '84px' }}
+                        />
+                      ) : student.branch}
                     </td>
 
                     <td style={{ padding: '6px 8px' }}>
-                      <span style={{
-                        fontWeight: 700,
-                        background: '#f1f5f9',
-                        padding: '2px 6px',
-                        borderRadius: '4px',
-                        fontSize: 'var(--font-xs)',
-                        border: '1px solid #e2e8f0'
-                      }}>
-                        {student.cgpa}
-                      </span>
+                      {isSectionEditMode ? (
+                        <input
+                          type="number"
+                          step="0.1"
+                          min="0"
+                          max="10"
+                          className="form-input"
+                          value={getDraftStudentValue(student, 'cgpa')}
+                          onChange={(e) => handleDraftStudentChange(student.id, 'cgpa', e.target.value)}
+                          style={{ fontSize: 'var(--font-xs)', padding: '3px 6px', width: '58px' }}
+                        />
+                      ) : (
+                        <span style={{
+                          fontWeight: 700,
+                          background: '#f1f5f9',
+                          padding: '2px 6px',
+                          borderRadius: '4px',
+                          fontSize: 'var(--font-xs)',
+                          border: '1px solid #e2e8f0'
+                        }}>
+                          {student.cgpa}
+                        </span>
+                      )}
                     </td>
 
                     <td style={{ padding: '6px 8px' }}>
@@ -2206,7 +2504,15 @@ export default function PublishedDriveBoard({
                     </td>
 
                     <td style={{ fontSize: 'var(--font-xs)', color: '#52525b', fontFamily: 'monospace', padding: '6px 8px' }}>
-                      {student.phone}
+                      {isSectionEditMode ? (
+                        <input
+                          type="text"
+                          className="form-input"
+                          value={getDraftStudentValue(student, 'phone')}
+                          onChange={(e) => handleDraftStudentChange(student.id, 'phone', e.target.value)}
+                          style={{ fontSize: 'var(--font-xs)', padding: '3px 6px', width: '112px', fontFamily: 'monospace' }}
+                        />
+                      ) : student.phone}
                     </td>
 
                     <td style={{ padding: '6px 8px' }}>
@@ -2353,12 +2659,66 @@ export default function PublishedDriveBoard({
                     </div>
                   </div>
 
-                  {/* Expanded Body: Only shown after clicking on individual name */}
-                  {isExpanded && (
+                  {/* Expanded Body: Only shown after clicking on individual name (or always when Edit Mode is active) */}
+                  {(isExpanded || isSectionEditMode) && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', borderTop: '1px dashed #e2e8f0', paddingTop: '6px', marginTop: '4px' }}>
-                      <div style={{ fontSize: 'var(--font-10)', lineHeight: 'var(--lh-10)', color: '#71717a' }}>
-                        {student.rollNumber} • {student.branch}
-                      </div>
+                      {isSectionEditMode ? (
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                          <input
+                            type="text"
+                            className="form-input"
+                            value={getDraftStudentValue(student, 'name')}
+                            onChange={(e) => handleDraftStudentChange(student.id, 'name', e.target.value)}
+                            placeholder="Name"
+                            style={{ fontSize: '0.72rem', padding: '4px 6px' }}
+                          />
+                          <input
+                            type="text"
+                            className="form-input"
+                            value={getDraftStudentValue(student, 'rollNumber')}
+                            onChange={(e) => handleDraftStudentChange(student.id, 'rollNumber', e.target.value)}
+                            placeholder="Roll No"
+                            style={{ fontSize: '0.72rem', padding: '4px 6px', fontFamily: 'monospace' }}
+                          />
+                          <input
+                            type="text"
+                            className="form-input"
+                            value={getDraftStudentValue(student, 'branch')}
+                            onChange={(e) => handleDraftStudentChange(student.id, 'branch', e.target.value)}
+                            placeholder="Branch"
+                            style={{ fontSize: '0.72rem', padding: '4px 6px' }}
+                          />
+                          <input
+                            type="number"
+                            step="0.1"
+                            className="form-input"
+                            value={getDraftStudentValue(student, 'cgpa')}
+                            onChange={(e) => handleDraftStudentChange(student.id, 'cgpa', e.target.value)}
+                            placeholder="CGPA"
+                            style={{ fontSize: '0.72rem', padding: '4px 6px' }}
+                          />
+                          <input
+                            type="email"
+                            className="form-input"
+                            value={getDraftStudentValue(student, 'email')}
+                            onChange={(e) => handleDraftStudentChange(student.id, 'email', e.target.value)}
+                            placeholder="Email"
+                            style={{ fontSize: '0.72rem', padding: '4px 6px' }}
+                          />
+                          <input
+                            type="text"
+                            className="form-input"
+                            value={getDraftStudentValue(student, 'phone')}
+                            onChange={(e) => handleDraftStudentChange(student.id, 'phone', e.target.value)}
+                            placeholder="Phone"
+                            style={{ fontSize: '0.72rem', padding: '4px 6px' }}
+                          />
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: 'var(--font-10)', lineHeight: 'var(--lh-10)', color: '#71717a' }}>
+                          {student.rollNumber} • {student.branch}
+                        </div>
+                      )}
                       {student.interviewTime && (
                         <div style={{
                           display: 'inline-flex',
@@ -2511,8 +2871,9 @@ export default function PublishedDriveBoard({
             })
           )}
         </div>
+        </>
+        )}
       </div>
-      )}
 
       {/* =========================================================================
           LINK SHEETS / IMPORT CANDIDATES MODAL

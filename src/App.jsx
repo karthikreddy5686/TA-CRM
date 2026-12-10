@@ -2841,6 +2841,7 @@ export default function App() {
               onNavigateToDrives={() => setActiveTab('drives')}
               onOpenNewStudentModal={() => setIsGlobalStudentModalOpen(true)}
               onBatchUpdateStudents={handleBatchUpdateStudents}
+              onUpdateDrive={handleUpdateDrive}
               addToast={addToast}
               currentUser={currentUser}
               users={users}
