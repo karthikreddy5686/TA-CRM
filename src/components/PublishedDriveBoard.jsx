@@ -278,7 +278,6 @@ function exportRoundStudentsCsv(list, fileLabel) {
 
 const DEFAULT_ROUND_NAMES = {
   round1: 'Round 1 Interview',
-  results: 'Round 1 Results',
   round2: 'Round 2 Interview',
   allStages: 'All Stages',
 };
@@ -536,7 +535,8 @@ export default function PublishedDriveBoard({
     ? (drives.find(d => d.id === selectedDriveId) || null)
     : null;
   const isOnCampusDrive = Boolean(activeDrive && activeDrive.mode !== 'Online');
-  const [campusViewMode, setCampusViewMode] = useState('R1'); // 'R1' | 'R1_RESULTS' | 'R2' | 'ALL'
+  const [campusViewMode, setCampusViewMode] = useState('R1'); // 'R1' | 'R2' | 'ALL'
+  const [showR1Results, setShowR1Results] = useState(false);
   const [selectedBulkIds, setSelectedBulkIds] = useState([]);
   const [scheduleRoundFilter, setScheduleRoundFilter] = useState('ALL'); // 'ALL' | 'R1_PENDING' | 'R2_SHORTLISTED'
   const [localRoundConfigs, setLocalRoundConfigs] = useState(loadStoredRoundConfigs);
@@ -584,7 +584,6 @@ export default function PublishedDriveBoard({
   const saveSectionEdits = () => {
     const cleanedNames = {
       round1: (draftRoundNames.round1 || '').trim() || DEFAULT_ROUND_NAMES.round1,
-      results: (draftRoundNames.results || '').trim() || DEFAULT_ROUND_NAMES.results,
       round2: (draftRoundNames.round2 || '').trim() || DEFAULT_ROUND_NAMES.round2,
       allStages: (draftRoundNames.allStages || '').trim() || DEFAULT_ROUND_NAMES.allStages,
     };
@@ -1565,6 +1564,7 @@ export default function PublishedDriveBoard({
                   const nextId = e.target.value;
                   setSelectedDriveId(nextId);
                   setSelectedBulkIds([]);
+                  setShowR1Results(false);
                   setIsSectionEditMode(false);
                   setDraftStudentEdits({});
                   const nextDrive = drives.find(d => d.id === nextId);
@@ -1841,8 +1841,7 @@ export default function PublishedDriveBoard({
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
               {[
                 { id: 'R1', label: `1. ${roundNames.round1} (${driveStudents.length})` },
-                { id: 'R1_RESULTS', label: `2. ${roundNames.results} (${r1ShortlistedAll.length} Shortlisted • ${r1RejectedAll.length} Rejected)` },
-                { id: 'R2', label: `3. ${roundNames.round2} (${r1ShortlistedAll.length})` },
+                { id: 'R2', label: `2. ${roundNames.round2} (${r1ShortlistedAll.length})` },
                 { id: 'ALL', label: `${roundNames.allStages} (${driveStudents.length})` },
               ].map(tab => {
                 const active = campusViewMode === tab.id;
@@ -1852,6 +1851,7 @@ export default function PublishedDriveBoard({
                     type="button"
                     onClick={() => {
                       setCampusViewMode(tab.id);
+                      setShowR1Results(false);
                       setSelectedBulkIds([]);
                     }}
                     style={{
@@ -1931,30 +1931,30 @@ export default function PublishedDriveBoard({
             <h2 className="card-title" style={{ fontSize: 'var(--font-base)', lineHeight: 'var(--lh-base)', color: '#154360', display: 'flex', alignItems: 'center', gap: '6px' }}>
               <Users size={16} color="#154360" />
               {isOnCampusDrive && campusViewMode === 'R1'
-                ? `${roundNames.round1} (${displayedStudents.length})`
-                : isOnCampusDrive && campusViewMode === 'R1_RESULTS'
-                  ? `${roundNames.results} — Shortlisted (${round1Shortlisted.length}) & Rejected (${round1Rejected.length})`
-                  : isOnCampusDrive && campusViewMode === 'R2'
-                    ? `${roundNames.round2} — Shortlisted (${displayedStudents.length})`
-                    : isOnCampusDrive
-                      ? `${roundNames.allStages} (${displayedStudents.length})`
-                      : `Students (${displayedStudents.length})`}
+                ? (showR1Results
+                    ? `${roundNames.round1} — Results (${round1Shortlisted.length} Shortlisted • ${round1Rejected.length} Rejected)`
+                    : `${roundNames.round1} (${displayedStudents.length})`)
+                : isOnCampusDrive && campusViewMode === 'R2'
+                  ? `${roundNames.round2} — Shortlisted (${displayedStudents.length})`
+                  : isOnCampusDrive
+                    ? `${roundNames.allStages} (${displayedStudents.length})`
+                    : `Students (${displayedStudents.length})`}
             </h2>
-            {isOnCampusDrive && campusViewMode === 'R1' && (
+            {isOnCampusDrive && campusViewMode === 'R1' && !showR1Results && (
               <button
                 type="button"
-                onClick={() => setCampusViewMode('R1_RESULTS')}
+                onClick={() => setShowR1Results(true)}
                 className="btn-navy btn-black-sm"
                 style={{ fontSize: '0.72rem', padding: '4px 10px', fontWeight: 800, gap: '4px' }}
               >
                 Results ({r1ShortlistedAll.length} Shortlisted • {r1RejectedAll.length} Rejected) <ArrowRight size={12} />
               </button>
             )}
-            {isOnCampusDrive && campusViewMode === 'R1_RESULTS' && (
+            {isOnCampusDrive && campusViewMode === 'R1' && showR1Results && (
               <>
                 <button
                   type="button"
-                  onClick={() => setCampusViewMode('R1')}
+                  onClick={() => setShowR1Results(false)}
                   className="btn-secondary btn-black-sm"
                   style={{ fontSize: '0.72rem', padding: '4px 10px', fontWeight: 700 }}
                 >
@@ -1962,7 +1962,10 @@ export default function PublishedDriveBoard({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setCampusViewMode('R2')}
+                  onClick={() => {
+                    setShowR1Results(false);
+                    setCampusViewMode('R2');
+                  }}
                   disabled={round1Shortlisted.length === 0}
                   className="btn-mustard btn-black-sm"
                   style={{ fontSize: '0.72rem', padding: '4px 10px', fontWeight: 800, gap: '4px' }}
@@ -2083,7 +2086,7 @@ export default function PublishedDriveBoard({
               )}
             </div>
             {isOnCampusDrive && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.68rem', fontWeight: 700, color: '#78350f', marginBottom: '2px' }}>Round 1 Name</label>
                   <input
@@ -2091,16 +2094,6 @@ export default function PublishedDriveBoard({
                     className="form-input"
                     value={draftRoundNames.round1}
                     onChange={(e) => setDraftRoundNames(prev => ({ ...prev, round1: e.target.value }))}
-                    style={{ fontSize: '0.76rem', padding: '4px 8px', background: '#ffffff' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.68rem', fontWeight: 700, color: '#78350f', marginBottom: '2px' }}>Results Tab Name</label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    value={draftRoundNames.results}
-                    onChange={(e) => setDraftRoundNames(prev => ({ ...prev, results: e.target.value }))}
                     style={{ fontSize: '0.76rem', padding: '4px 8px', background: '#ffffff' }}
                   />
                 </div>
@@ -2129,8 +2122,8 @@ export default function PublishedDriveBoard({
           </div>
         )}
 
-        {/* Same-Section Simultaneous Results View (Shortlisted Separate & Rejected Separate) */}
-        {isOnCampusDrive && campusViewMode === 'R1_RESULTS' ? (
+        {/* Same-Section Simultaneous Results View Inside Round 1 (Shortlisted Separate & Rejected Separate) */}
+        {isOnCampusDrive && campusViewMode === 'R1' && showR1Results ? (
           <div style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '12px', background: '#f8fafc' }}>
             {round1Pending.length > 0 && (
               <div style={{
@@ -2150,7 +2143,7 @@ export default function PublishedDriveBoard({
                 <span>⏳ {round1Pending.length} candidate(s) are still pending {roundNames.round1} evaluation.</span>
                 <button
                   type="button"
-                  onClick={() => setCampusViewMode('R1')}
+                  onClick={() => setShowR1Results(false)}
                   className="btn-secondary btn-black-sm"
                   style={{ fontSize: '0.72rem', padding: '3px 8px' }}
                 >
@@ -2174,7 +2167,10 @@ export default function PublishedDriveBoard({
                 onExport={() => exportRoundStudentsCsv(round1Shortlisted, `${activeDrive?.title || 'drive'}_round1_shortlisted`)}
                 headerCta={{
                   label: `Conduct ${roundNames.round2}`,
-                  onClick: () => setCampusViewMode('R2')
+                  onClick: () => {
+                    setShowR1Results(false);
+                    setCampusViewMode('R2');
+                  }
                 }}
                 isEditMode={isSectionEditMode}
                 getDraftVal={getDraftStudentValue}
